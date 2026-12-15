@@ -399,3 +399,30 @@
             <td class="p-2 text-center ${r.pe.is_high_prob ? 'bg-emerald-500/15' : ''}">${buildupBadge(r.pe.buildup, r.pe.is_high_prob)}</td>
             <td class="p-2 ${r.pe.is_surge ? 'bg-amber-500/15' : ''}">${peVolHtml}</td>
             <td class="p-2 ${r.pe.chg_oi >= 0 ? 'text-emerald-400' : 'text
+            <td class="p-2">${fmtL(r.pe.oi)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function startAutoRefresh() {
+      if (timer) clearInterval(timer);
+      const ms = parseInt(document.getElementById('intervalSelect').value, 10);
+      timer = setInterval(fetchData, ms);
+    }
+
+    document.getElementById('symbolSelect').addEventListener('change', async () => {
+      await loadExpiries();
+      await fetchData();
+    });
+    document.getElementById('expirySelect').addEventListener('change', fetchData);
+    document.getElementById('intervalSelect').addEventListener('change', startAutoRefresh);
+
+    (async () => {
+      await loadExpiries();
+      await fetchData();
+      startAutoRefresh();
+    })();
+  </script>
+</body>
+</html>
