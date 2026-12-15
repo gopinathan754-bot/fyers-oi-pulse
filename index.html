@@ -23,6 +23,7 @@
         <option value="NIFTY">NIFTY</option>
         <option value="BANKNIFTY">BANKNIFTY</option>
         <option value="FINNIFTY">FINNIFTY</option>
+        <option value="SENSEX">SENSEX</option>
       </select>
 
       <select id="expirySelect" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm">
@@ -70,12 +71,18 @@
   </div>
 
   <!-- Volume Surge Alert Banner -->
-  <div class="max-w-7xl mx-auto bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 mb-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+  <div class="max-w-7xl mx-auto bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-amber-300">🔥 High Volume Surge Strikes</div>
     <div class="flex flex-wrap items-center gap-4">
       <span id="ceSurgeText" class="text-rose-300 font-medium">CE: --</span>
       <span id="peSurgeText" class="text-emerald-300 font-medium">PE: --</span>
     </div>
+  </div>
+
+  <!-- Optional Open=High / Open=Low Strategy Banner (Hidden unless ticked) -->
+  <div id="ohOlBanner" class="max-w-7xl mx-auto hidden bg-sky-500/10 border border-sky-500/30 rounded-xl px-4 py-2.5 mb-4 flex-wrap items-center justify-between gap-2 text-sm">
+    <div class="font-semibold text-sky-300">🎯 Open = High / Open = Low Strategy</div>
+    <div id="ohOlSpotText" class="text-xs font-medium text-slate-200">Spot: --</div>
   </div>
 
   <!-- Charts Row -->
@@ -100,12 +107,18 @@
 
   <!-- Option Chain & Buildup Table -->
   <div class="max-w-7xl mx-auto bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
-    <div class="p-4 border-b border-slate-800 flex flex-wrap justify-between items-center gap-2">
+    <div class="p-4 border-b border-slate-800 flex flex-wrap justify-between items-center gap-3">
       <h2 class="text-sm font-semibold text-slate-200">Option Chain, Volume & Buildup</h2>
-      <label class="flex items-center gap-2 text-xs text-amber-300 cursor-pointer">
-        <input type="checkbox" id="deltaFilter" checked onchange="renderTable()" class="accent-amber-400" />
-        Highlight 0.30 - 0.50 Delta Strikes
-      </label>
+      <div class="flex flex-wrap items-center gap-4">
+        <label class="flex items-center gap-2 text-xs text-sky-300 cursor-pointer">
+          <input type="checkbox" id="ohOlToggle" onchange="renderOhOl()" class="accent-sky-400" />
+          Open=High / Open=Low Strategy
+        </label>
+        <label class="flex items-center gap-2 text-xs text-amber-300 cursor-pointer">
+          <input type="checkbox" id="deltaFilter" checked onchange="renderTable()" class="accent-amber-400" />
+          Highlight 0.30 - 0.50 Delta Strikes
+        </label>
+      </div>
     </div>
 
     <div class="overflow-x-auto">
@@ -167,6 +180,12 @@
       return `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap ${map[b] || map.Neutral}">${b}</span>`;
     }
 
+    function ohOlTag(val) {
+      if (val === 'O=H') return '<span class="ml-1 px-1 py-0.5 rounded text-[9px] font-bold bg-rose-500/25 text-rose-300">O=H</span>';
+      if (val === 'O=L') return '<span class="ml-1 px-1 py-0.5 rounded text-[9px] font-bold bg-emerald-500/25 text-emerald-300">O=L</span>';
+      return '';
+    }
+
     function toggleModal() {
       const m = document.getElementById('apiModal');
       m.classList.toggle('hidden');
@@ -204,6 +223,28 @@
       sel.innerHTML = data.expiries.map(e => `<option value="${e}">${e}</option>`).join('');
     }
 
+    function renderOhOl() {
+      const show = document.getElementById('ohOlToggle').checked;
+      const banner = document.getElementById('ohOlBanner');
+      if (!show || !latestData) {
+        banner.classList.add('hidden');
+        banner.classList.remove('flex');
+      } else {
+        banner.classList.remove('hidden');
+        banner.classList.add('flex');
+        const sig = latestData.spot_oh_ol;
+        const ohl = latestData.spot_ohl || { open: 0, high: 0, low: 0 };
+        const sigHtml = sig === 'O=H'
+          ? '<span class="px-2 py-0.5 rounded bg-rose-500/25 text-rose-300 font-bold">🔴 O=H Bearish</span>'
+          : (sig === 'O=L'
+            ? '<span class="px-2 py-0.5 rounded bg-emerald-500/25 text-emerald-300 font-bold">🟢 O=L Bullish</span>'
+            : '<span class="text-slate-400">No Spot Signal</span>');
+        document.getElementById('ohOlSpotText').innerHTML =
+          `${latestData.symbol} Spot: ${sigHtml} <span class="ml-2 text-slate-400">(O: ${ohl.open} | H: ${ohl.high} | L: ${ohl.low})</span>`;
+      }
+      renderTable();
+    }
+
     async function fetchData() {
       const sym = document.getElementById('symbolSelect').value;
       const exp = document.getElementById('expirySelect').value;
@@ -227,7 +268,6 @@
       document.getElementById('pcrVal').textContent = latestData.pcr;
       document.getElementById('sentimentVal').textContent = latestData.sentiment;
 
-      // Volume Surge Banner
       const ceS = latestData.volume_surge?.ce;
       const peS = latestData.volume_surge?.pe;
       document.getElementById('ceSurgeText').textContent = ceS
@@ -239,7 +279,7 @@
 
       renderTrendingChart(latestData.trending);
       renderStrikeChart(latestData.rows);
-      renderTable();
+      renderOhOl();
     }
 
     function renderTrendingChart(history) {
@@ -304,6 +344,7 @@
     function renderTable() {
       if (!latestData) return;
       const highlightDelta = document.getElementById('deltaFilter').checked;
+      const showOhOl = document.getElementById('ohOlToggle').checked;
       const tbody = document.getElementById('chainBody');
 
       tbody.innerHTML = latestData.rows.map(r => {
@@ -328,9 +369,9 @@
             <td class="p-2 ${r.ce.is_surge ? 'bg-amber-500/15' : ''}">${ceVolHtml}</td>
             <td class="p-2 text-center">${buildupBadge(r.ce.buildup)}</td>
             <td class="p-2 ${ceSweet ? 'bg-amber-500/20 text-amber-300 font-bold' : ''}">${r.ce.delta}</td>
-            <td class="p-2 font-medium">${r.ce.ltp}</td>
+            <td class="p-2 font-medium whitespace-nowrap">${r.ce.ltp}${showOhOl ? ohOlTag(r.ce.oh_ol) : ''}</td>
             <td class="p-2 text-center bg-slate-800/80 font-bold text-white">${r.strike}${r.is_atm ? ' ★' : ''}</td>
-            <td class="p-2 font-medium">${r.pe.ltp}</td>
+            <td class="p-2 font-medium whitespace-nowrap">${r.pe.ltp}${showOhOl ? ohOlTag(r.pe.oh_ol) : ''}</td>
             <td class="p-2 ${peSweet ? 'bg-amber-500/20 text-amber-300 font-bold' : ''}">${r.pe.delta}</td>
             <td class="p-2 text-center">${buildupBadge(r.pe.buildup)}</td>
             <td class="p-2 ${r.pe.is_surge ? 'bg-amber-500/15' : ''}">${peVolHtml}</td>
