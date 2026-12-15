@@ -99,13 +99,13 @@ def generate_mock_data(symbol: str):
                 "oi": ce_oi, "chg_oi": ce_chg, "vol": ce_vol, "vol_chg": ce_vol_chg,
                 "ltp": ce_ltp, "p_chg": ce_p_chg, "delta": ce_delta,
                 "buildup": get_buildup(ce_p_chg, ce_chg), "is_surge": False,
-                "oh_ol": random.choice(["", "", "", "O=H", "O=L"])
+                "is_high_prob": False, "oh_ol": random.choice(["", "", "", "O=H", "O=L"])
             },
             "pe": {
                 "oi": pe_oi, "chg_oi": pe_chg, "vol": pe_vol, "vol_chg": pe_vol_chg,
                 "ltp": pe_ltp, "p_chg": pe_p_chg, "delta": pe_delta,
                 "buildup": get_buildup(pe_p_chg, pe_chg), "is_surge": False,
-                "oh_ol": random.choice(["", "", "", "O=H", "O=L"])
+                "is_high_prob": False, "oh_ol": random.choice(["", "", "", "O=H", "O=L"])
             }
         })
 
@@ -256,7 +256,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                             "oi": oi, "chg_oi": chg_oi, "vol": vol, "vol_chg": vol_chg,
                             "ltp": ltp, "p_chg": p_chg, "delta": delta,
                             "buildup": get_buildup(p_chg, chg_oi), "is_surge": False,
-                            "oh_ol": ""
+                            "is_high_prob": False, "oh_ol": ""
                         }
 
                         opt_sym = item.get("symbol", "")
@@ -273,7 +273,6 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                             tot_pe_oi += oi
                             tot_pe_chg += chg_oi
 
-                    # Fetch Open/High/Low for Spot & Option Strikes
                     try:
                         qr = await client.get(
                             "https://api-t1.fyers.in/data/quotes",
@@ -300,7 +299,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                     default_leg = {
                         "oi": 0, "chg_oi": 0, "vol": 0, "vol_chg": 0,
                         "ltp": 0, "p_chg": 0, "delta": 0, "buildup": "Neutral",
-                        "is_surge": False, "oh_ol": ""
+                        "is_surge": False, "is_high_prob": False, "oh_ol": ""
                     }
                     for s in sorted(strikes_dict.keys()):
                         rows.append({
@@ -315,9 +314,12 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
     if mode == "DEMO":
         spot, atm, rows, tot_ce_oi, tot_pe_oi, tot_ce_chg, tot_pe_chg, spot_oh_ol, spot_ohl = generate_mock_data(symbol)
 
-    # Identify Top Volume Surge Strikes
+    # Identify Top Volume Surge Strikes & High Probability Strikes (OI ↑ + Vol ↑ + Long Buildup)
     top_ce = None
     top_pe = None
+    hp_ce = None
+    hp_pe = None
+
     if rows:
         ce_has_chg = any(r["ce"]["vol_chg"] > 0 for r in rows)
         pe_has_chg = any(r["pe"]["vol_chg"] > 0 for r in rows)
@@ -338,6 +340,39 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                 "vol": best_pe_row["pe"]["vol"],
                 "vol_chg": best_pe_row["pe"]["vol_chg"],
             }
+
+        # High Probability Logic: OI ↑ + Volume ↑ (or above avg vol) + Long Buildup (0.30-0.50 Delta priority)
+        avg_ce_vol = sum(r["ce"]["vol"] for r in rows) / len(rows)
+        avg_pe_vol = sum(r["pe"]["vol"] for r in rows) / len(rows)
+
+        def find_high_prob(side: str, has_chg: bool, avg_vol: float):
+            candidates = []
+            for r in rows:
+                leg = r[side]
+                vol_ok = (leg["vol_chg"] > 0) if has_chg else (leg["vol"] >= avg_vol and leg["vol"] > 0)
+                if leg["chg_oi"] > 0 and vol_ok and leg["buildup"] == "Long Buildup":
+                    d = abs(leg["delta"])
+                    delta_bonus = 2.0 if (0.30 <= d <= 0.50) else 1.0
+                    vol_metric = leg["vol_chg"] if has_chg else leg["vol"]
+                    score = (leg["chg_oi"] + vol_metric) * delta_bonus
+                    candidates.append((score, r))
+            if not candidates:
+                return None
+            candidates.sort(key=lambda x: x[0], reverse=True)
+            best_row = candidates[0][1]
+            best_row[side]["is_high_prob"] = True
+            leg = best_row[side]
+            return {
+                "strike": best_row["strike"],
+                "chg_oi": leg["chg_oi"],
+                "vol": leg["vol"],
+                "vol_chg": leg["vol_chg"],
+                "delta": leg["delta"],
+                "ltp": leg["ltp"],
+            }
+
+        hp_ce = find_high_prob("ce", ce_has_chg, avg_ce_vol)
+        hp_pe = find_high_prob("pe", pe_has_chg, avg_pe_vol)
 
     pcr = round(tot_pe_oi / tot_ce_oi, 2) if tot_ce_oi > 0 else 0
     oi_diff = tot_pe_chg - tot_ce_chg
@@ -363,6 +398,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         "pcr": pcr,
         "sentiment": sentiment,
         "volume_surge": {"ce": top_ce, "pe": top_pe},
+        "high_prob": {"ce": hp_ce, "pe": hp_pe},
         "totals": {
             "ce_oi": tot_ce_oi,
             "pe_oi": tot_pe_oi,
@@ -372,5 +408,5 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         },
         "rows": rows,
         "trending": TRENDING_HISTORY[symbol],
-        }
-    
+                    }
+            
