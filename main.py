@@ -1,17 +1,20 @@
+import hashlib
 import os
 import random
 from datetime import datetime
 from typing import Dict, List, Optional
+from urllib.parse import urlencode
 import httpx
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 app = FastAPI(title="Fyers OI Pulse Dashboard")
 
-# Fyers Credentials (client_id = Fyers App ID, e.g., XXXXX-100)
 CREDENTIALS = {
     "client_id": os.getenv("FYERS_APP_ID", ""),
+    "secret_id": os.getenv("FYERS_SECRET_ID", ""),
+    "redirect_uri": os.getenv("FYERS_REDIRECT_URI", "https://fyers-oi-pulse.onrender.com/fyers-callback"),
     "access_token": os.getenv("FYERS_ACCESS_TOKEN", ""),
 }
 
@@ -100,6 +103,41 @@ async def serve_dashboard():
 async def serve_manifest():
     with open("manifest.json", "r", encoding="utf-8") as f:
         return HTMLResponse(content=f.read(), media_type="application/manifest+json")
+
+
+@app.get("/login/fyers")
+async def login_fyers():
+    params = urlencode({
+        "client_id": CREDENTIALS["client_id"],
+        "redirect_uri": CREDENTIALS["redirect_uri"],
+        "response_type": "code",
+        "state": "oipulse",
+    })
+    return RedirectResponse(f"https://api-t1.fyers.in/api/v3/generate-authcode?{params}")
+
+
+@app.get("/fyers-callback")
+async def fyers_callback(request: Request):
+    auth_code = request.query_params.get("auth_code")
+    if not auth_code:
+        return HTMLResponse("<h3>Login Failed: No auth_code received. <a href='/'>Go Back</a></h3>")
+
+    raw = f"{CREDENTIALS['client_id']}:{CREDENTIALS['secret_id']}".encode("utf-8")
+    app_id_hash = hashlib.sha256(raw).hexdigest()
+
+    payload = {
+        "grant_type": "authorization_code",
+        "appIdHash": app_id_hash,
+        "code": auth_code,
+    }
+    async with httpx.AsyncClient(timeout=15) as client:
+        r = await client.post("https://api-t1.fyers.in/api/v3/validate-authcode", json=payload)
+        res = r.json()
+
+    if res.get("access_token"):
+        CREDENTIALS["access_token"] = res["access_token"]
+        return RedirectResponse("/")
+    return HTMLResponse(f"<h3>Fyers Auth Error: {res} <br><a href='/'>Go Back</a></h3>")
 
 
 @app.post("/api/set-token")
@@ -237,5 +275,5 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         },
         "rows": rows,
         "trending": TRENDING_HISTORY[symbol],
-      }
-      
+        }
+        
