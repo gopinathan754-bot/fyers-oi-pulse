@@ -70,16 +70,25 @@
     </div>
   </div>
 
+  <!-- High Probability Strikes Banner (OI ↑ + Volume ↑ + Long Buildup) -->
+  <div class="max-w-7xl mx-auto bg-emerald-500/10 border border-emerald-500/35 rounded-xl px-4 py-2.5 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
+    <div class="font-semibold text-emerald-300">⭐ High Probability Strikes <span class="text-[11px] font-normal text-slate-400">(OI ↑ + Vol ↑ + Long Buildup)</span></div>
+    <div class="flex flex-wrap items-center gap-4 text-xs">
+      <span id="hpCeText" class="text-emerald-200 font-semibold">CE: --</span>
+      <span id="hpPeText" class="text-emerald-200 font-semibold">PE: --</span>
+    </div>
+  </div>
+
   <!-- Volume Surge Alert Banner -->
-  <div class="max-w-7xl mx-auto bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+  <div class="max-w-7xl mx-auto bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-amber-300">🔥 High Volume Surge Strikes</div>
-    <div class="flex flex-wrap items-center gap-4">
+    <div class="flex flex-wrap items-center gap-4 text-xs">
       <span id="ceSurgeText" class="text-rose-300 font-medium">CE: --</span>
       <span id="peSurgeText" class="text-emerald-300 font-medium">PE: --</span>
     </div>
   </div>
 
-  <!-- Optional Open=High / Open=Low Strategy Banner (Hidden unless ticked) -->
+  <!-- Optional Open=High / Open=Low Strategy Banner -->
   <div id="ohOlBanner" class="max-w-7xl mx-auto hidden bg-sky-500/10 border border-sky-500/30 rounded-xl px-4 py-2.5 mb-4 flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-sky-300">🎯 Open = High / Open = Low Strategy</div>
     <div id="ohOlSpotText" class="text-xs font-medium text-slate-200">Spot: --</div>
@@ -169,7 +178,7 @@
 
     const fmtL = (n) => (n / 100000).toFixed(2) + ' L';
 
-    function buildupBadge(b) {
+    function buildupBadge(b, isHighProb) {
       const map = {
         'Long Buildup': 'bg-emerald-500/20 text-emerald-300',
         'Short Buildup': 'bg-rose-500/20 text-rose-300',
@@ -177,7 +186,10 @@
         'Long Unwinding': 'bg-amber-500/20 text-amber-300',
         'Neutral': 'bg-slate-700 text-slate-400'
       };
-      return `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap ${map[b] || map.Neutral}">${b}</span>`;
+      const hpTag = isHighProb
+        ? '<div class="mt-0.5"><span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-400/25 text-emerald-200 border border-emerald-400/40 whitespace-nowrap">⭐ HIGH PROB</span></div>'
+        : '';
+      return `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap ${map[b] || map.Neutral}">${b}</span>${hpTag}`;
     }
 
     function ohOlTag(val) {
@@ -268,6 +280,17 @@
       document.getElementById('pcrVal').textContent = latestData.pcr;
       document.getElementById('sentimentVal').textContent = latestData.sentiment;
 
+      // High Probability Banner
+      const hpCe = latestData.high_prob?.ce;
+      const hpPe = latestData.high_prob?.pe;
+      document.getElementById('hpCeText').textContent = hpCe
+        ? `CE: ${hpCe.strike} @ ₹${hpCe.ltp} (OI +${fmtL(hpCe.chg_oi)} | Vol ${fmtL(hpCe.vol)})`
+        : 'CE: No High Prob Signal';
+      document.getElementById('hpPeText').textContent = hpPe
+        ? `PE: ${hpPe.strike} @ ₹${hpPe.ltp} (OI +${fmtL(hpPe.chg_oi)} | Vol ${fmtL(hpPe.vol)})`
+        : 'PE: No High Prob Signal';
+
+      // Volume Surge Banner
       const ceS = latestData.volume_surge?.ce;
       const peS = latestData.volume_surge?.pe;
       document.getElementById('ceSurgeText').textContent = ceS
@@ -367,40 +390,12 @@
             <td class="p-2">${fmtL(r.ce.oi)}</td>
             <td class="p-2 ${r.ce.chg_oi >= 0 ? 'text-rose-400' : 'text-emerald-400'}">${fmtL(r.ce.chg_oi)}</td>
             <td class="p-2 ${r.ce.is_surge ? 'bg-amber-500/15' : ''}">${ceVolHtml}</td>
-            <td class="p-2 text-center">${buildupBadge(r.ce.buildup)}</td>
+            <td class="p-2 text-center ${r.ce.is_high_prob ? 'bg-emerald-500/15' : ''}">${buildupBadge(r.ce.buildup, r.ce.is_high_prob)}</td>
             <td class="p-2 ${ceSweet ? 'bg-amber-500/20 text-amber-300 font-bold' : ''}">${r.ce.delta}</td>
             <td class="p-2 font-medium whitespace-nowrap">${r.ce.ltp}${showOhOl ? ohOlTag(r.ce.oh_ol) : ''}</td>
             <td class="p-2 text-center bg-slate-800/80 font-bold text-white">${r.strike}${r.is_atm ? ' ★' : ''}</td>
             <td class="p-2 font-medium whitespace-nowrap">${r.pe.ltp}${showOhOl ? ohOlTag(r.pe.oh_ol) : ''}</td>
             <td class="p-2 ${peSweet ? 'bg-amber-500/20 text-amber-300 font-bold' : ''}">${r.pe.delta}</td>
-            <td class="p-2 text-center">${buildupBadge(r.pe.buildup)}</td>
+            <td class="p-2 text-center ${r.pe.is_high_prob ? 'bg-emerald-500/15' : ''}">${buildupBadge(r.pe.buildup, r.pe.is_high_prob)}</td>
             <td class="p-2 ${r.pe.is_surge ? 'bg-amber-500/15' : ''}">${peVolHtml}</td>
-            <td class="p-2 ${r.pe.chg_oi >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtL(r.pe.chg_oi)}</td>
-            <td class="p-2">${fmtL(r.pe.oi)}</td>
-          </tr>
-        `;
-      }).join('');
-    }
-
-    function startAutoRefresh() {
-      if (timer) clearInterval(timer);
-      const ms = parseInt(document.getElementById('intervalSelect').value, 10);
-      timer = setInterval(fetchData, ms);
-    }
-
-    document.getElementById('symbolSelect').addEventListener('change', async () => {
-      await loadExpiries();
-      await fetchData();
-    });
-    document.getElementById('expirySelect').addEventListener('change', fetchData);
-    document.getElementById('intervalSelect').addEventListener('change', startAutoRefresh);
-
-    (async () => {
-      await loadExpiries();
-      await fetchData();
-      startAutoRefresh();
-    })();
-  </script>
-</body>
-  </html>
-  
+            <td class="p-2 ${r.pe.chg_oi >= 0 ? 'text-emerald-400' : 'text
