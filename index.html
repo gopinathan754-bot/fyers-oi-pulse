@@ -37,12 +37,13 @@
       </select>
 
       <button onclick="fetchData()" class="bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 rounded-lg text-sm font-medium">Refresh</button>
-      <button onclick="toggleModal()" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-sm">API Settings</button><a href="/login/fyers" class="bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-lg text-sm font-medium">Login with Fyers</a>
-
+      <button onclick="toggleModal()" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-sm">API Settings</button>
+      <a href="/login/fyers" class="bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-lg text-sm font-medium">Login with Fyers</a>
     </div>
   </div>
+
   <!-- Summary Cards -->
-  <div class="max-w-7xl mx-auto grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+  <div class="max-w-7xl mx-auto grid grid-cols-2 md:grid-cols-5 gap-3 mb-3">
     <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-800">
       <div class="text-xs text-slate-400">Spot Price</div>
       <div id="spotPrice" class="text-xl font-bold text-white mt-1">--</div>
@@ -68,6 +69,15 @@
     </div>
   </div>
 
+  <!-- Volume Surge Alert Banner -->
+  <div class="max-w-7xl mx-auto bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 mb-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+    <div class="font-semibold text-amber-300">🔥 High Volume Surge Strikes</div>
+    <div class="flex flex-wrap items-center gap-4">
+      <span id="ceSurgeText" class="text-rose-300 font-medium">CE: --</span>
+      <span id="peSurgeText" class="text-emerald-300 font-medium">PE: --</span>
+    </div>
+  </div>
+
   <!-- Charts Row -->
   <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
     <div class="bg-slate-900 p-4 rounded-xl border border-slate-800">
@@ -77,10 +87,11 @@
 
     <div class="bg-slate-900 p-4 rounded-xl border border-slate-800">
       <div class="flex justify-between items-center mb-2">
-        <h2 class="text-sm font-semibold text-slate-300">Strike-wise OI Analysis</h2>
+        <h2 class="text-sm font-semibold text-slate-300">Strike-wise OI & Volume Analysis</h2>
         <div class="flex gap-1 text-xs">
           <button id="btnChgOi" onclick="setBarMode('chg_oi')" class="px-2 py-1 rounded bg-emerald-600 text-white">Change in OI</button>
           <button id="btnTotOi" onclick="setBarMode('oi')" class="px-2 py-1 rounded bg-slate-800 text-slate-300">Total OI</button>
+          <button id="btnVol" onclick="setBarMode('vol')" class="px-2 py-1 rounded bg-slate-800 text-slate-300">Volume</button>
         </div>
       </div>
       <div class="h-64"><canvas id="strikeChart"></canvas></div>
@@ -90,69 +101,84 @@
   <!-- Option Chain & Buildup Table -->
   <div class="max-w-7xl mx-auto bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
     <div class="p-4 border-b border-slate-800 flex flex-wrap justify-between items-center gap-2">
-      <h2 class="text-sm font-semibold text-slate-200">Option Chain & Buildup</h2>
+      <h2 class="text-sm font-semibold text-slate-200">Option Chain, Volume & Buildup</h2>
       <label class="flex items-center gap-2 text-xs text-amber-300 cursor-pointer">
         <input type="checkbox" id="deltaFilter" checked onchange="renderTable()" class="accent-amber-400" />
-        Highlight 0.30 – 0.50 Delta Strikes
+        Highlight 0.30 - 0.50 Delta Strikes
       </label>
     </div>
 
     <div class="overflow-x-auto">
       <table class="w-full text-xs text-right">
-        <thead class="bg-slate-800/80 text-slate-300 uppercase">
+        <thead class="bg-slate-800/80 text-slate-400">
           <tr>
-            <th class="p-2.5">CE OI</th>
-            <th class="p-2.5">CE Chg OI</th>
-            <th class="p-2.5 text-center">CE Buildup</th>
-            <th class="p-2.5">CE Delta</th>
-            <th class="p-2.5">CE LTP</th>
-            <th class="p-2.5 text-center bg-slate-800 text-white">STRIKE</th>
-            <th class="p-2.5">PE LTP</th>
-            <th class="p-2.5">PE Delta</th>
-            <th class="p-2.5 text-center">PE Buildup</th>
-            <th class="p-2.5">PE Chg OI</th>
-            <th class="p-2.5">PE OI</th>
+            <th class="p-2">CE OI</th>
+            <th class="p-2">CE CHG OI</th>
+            <th class="p-2">CE VOL</th>
+            <th class="p-2 text-center">CE BUILDUP</th>
+            <th class="p-2">CE DELTA</th>
+            <th class="p-2">CE LTP</th>
+            <th class="p-2 text-center bg-slate-800 text-white">STRIKE</th>
+            <th class="p-2">PE LTP</th>
+            <th class="p-2">PE DELTA</th>
+            <th class="p-2 text-center">PE BUILDUP</th>
+            <th class="p-2">PE VOL</th>
+            <th class="p-2">PE CHG OI</th>
+            <th class="p-2">PE OI</th>
           </tr>
         </thead>
-        <tbody id="ocBody" class="divide-y divide-slate-800"></tbody>
+        <tbody id="chainBody" class="divide-y divide-slate-800/70"></tbody>
       </table>
     </div>
   </div>
 
-  <!-- Fyers API Settings Modal -->
-  <div id="apiModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
-    <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-md w-full p-5">
-      <h3 class="text-lg font-bold text-white mb-1">Fyers API Credentials</h3>
-      <p class="text-xs text-slate-400 mb-4">Enter your Fyers App ID (e.g., XXXXX-100) and daily Access Token.</p>
-      <div class="space-y-3">
-        <input id="clientIdInput" type="text" placeholder="Fyers App ID (e.g. A1B2C3D4-100)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-        <textarea id="tokenInput" rows="3" placeholder="Fyers Access Token" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"></textarea>
-      </div>
-      <div class="flex justify-end gap-2 mt-4">
-        <button onclick="toggleModal()" class="px-3 py-1.5 text-sm rounded-lg bg-slate-800 hover:bg-slate-700">Cancel</button>
-        <button onclick="saveCredentials()" class="px-4 py-1.5 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-500 font-medium">Save & Connect</button>
+  <!-- API Settings Modal -->
+  <div id="apiModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl p-5 w-full max-w-md">
+      <h3 class="text-lg font-bold mb-3">Fyers API Settings</h3>
+      <label class="block text-xs text-slate-400 mb-1">App ID (Client ID)</label>
+      <input id="clientIdInput" type="text" placeholder="e.g. XXXXXXXX-100" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm mb-3" />
+      <label class="block text-xs text-slate-400 mb-1">Access Token</label>
+      <textarea id="tokenInput" rows="3" placeholder="Paste daily Fyers access token" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm mb-4"></textarea>
+      <div class="flex justify-end gap-2">
+        <button onclick="toggleModal()" class="px-3 py-1.5 rounded-lg bg-slate-700 text-sm">Cancel</button>
+        <button onclick="saveToken()" class="px-4 py-1.5 rounded-lg bg-emerald-600 text-sm font-medium">Save & Connect</button>
       </div>
     </div>
   </div>
 
   <script>
-    let trendingChart, strikeChart;
-    let barMode = "chg_oi";
-    let lastData = null;
+    let latestData = null;
+    let barMode = 'chg_oi';
     let timer = null;
+    let trendingChart = null;
+    let strikeChart = null;
 
-    const fmt = (n) => (n / 100000).toFixed(2) + " L";
+    const fmtL = (n) => (n / 100000).toFixed(2) + ' L';
 
-    function toggleModal() {
-      document.getElementById("apiModal").classList.toggle("hidden");
+    function buildupBadge(b) {
+      const map = {
+        'Long Buildup': 'bg-emerald-500/20 text-emerald-300',
+        'Short Buildup': 'bg-rose-500/20 text-rose-300',
+        'Short Covering': 'bg-sky-500/20 text-sky-300',
+        'Long Unwinding': 'bg-amber-500/20 text-amber-300',
+        'Neutral': 'bg-slate-700 text-slate-400'
+      };
+      return `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap ${map[b] || map.Neutral}">${b}</span>`;
     }
 
-    async function saveCredentials() {
-      const client_id = document.getElementById("clientIdInput").value;
-      const access_token = document.getElementById("tokenInput").value;
-      await fetch("/api/set-token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+    function toggleModal() {
+      const m = document.getElementById('apiModal');
+      m.classList.toggle('hidden');
+      m.classList.toggle('flex');
+    }
+
+    async function saveToken() {
+      const client_id = document.getElementById('clientIdInput').value;
+      const access_token = document.getElementById('tokenInput').value;
+      await fetch('/api/set-token', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ client_id, access_token })
       });
       toggleModal();
@@ -160,140 +186,178 @@
       await fetchData();
     }
 
+    function setBarMode(mode) {
+      barMode = mode;
+      ['btnChgOi', 'btnTotOi', 'btnVol'].forEach(id => {
+        document.getElementById(id).className = 'px-2 py-1 rounded bg-slate-800 text-slate-300';
+      });
+      const activeId = mode === 'chg_oi' ? 'btnChgOi' : (mode === 'oi' ? 'btnTotOi' : 'btnVol');
+      document.getElementById(activeId).className = 'px-2 py-1 rounded bg-emerald-600 text-white';
+      if (latestData) renderStrikeChart(latestData.rows);
+    }
+
     async function loadExpiries() {
-      const sym = document.getElementById("symbolSelect").value;
+      const sym = document.getElementById('symbolSelect').value;
       const res = await fetch(`/api/expiries/${sym}`);
       const data = await res.json();
-      const sel = document.getElementById("expirySelect");
-      sel.innerHTML = data.expiries.map(e => `<option value="${e}">${e}</option>`).join("");
+      const sel = document.getElementById('expirySelect');
+      sel.innerHTML = data.expiries.map(e => `<option value="${e}">${e}</option>`).join('');
     }
 
-    function setBarMode(m) {
-      barMode = m;
-      document.getElementById("btnChgOi").className = m === "chg_oi" ? "px-2 py-1 rounded bg-emerald-600 text-white" : "px-2 py-1 rounded bg-slate-800 text-slate-300";
-      document.getElementById("btnTotOi").className = m === "oi" ? "px-2 py-1 rounded bg-emerald-600 text-white" : "px-2 py-1 rounded bg-slate-800 text-slate-300";
-      if (lastData) renderCharts(lastData);
+    async function fetchData() {
+      const sym = document.getElementById('symbolSelect').value;
+      const exp = document.getElementById('expirySelect').value;
+      const res = await fetch(`/api/oi-data/${sym}?expiry=${encodeURIComponent(exp)}`);
+      latestData = await res.json();
+
+      const badge = document.getElementById('modeBadge');
+      badge.textContent = latestData.mode;
+      badge.className = latestData.mode === 'LIVE'
+        ? 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300'
+        : 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-500/20 text-amber-300';
+
+      document.getElementById('spotPrice').textContent = latestData.spot;
+      document.getElementById('ceChgTotal').textContent = fmtL(latestData.totals.ce_chg);
+      document.getElementById('peChgTotal').textContent = fmtL(latestData.totals.pe_chg);
+
+      const diffEl = document.getElementById('oiDiff');
+      diffEl.textContent = fmtL(latestData.totals.diff);
+      diffEl.className = 'text-xl font-bold mt-1 ' + (latestData.totals.diff >= 0 ? 'text-emerald-400' : 'text-rose-400');
+
+      document.getElementById('pcrVal').textContent = latestData.pcr;
+      document.getElementById('sentimentVal').textContent = latestData.sentiment;
+
+      // Volume Surge Banner
+      const ceS = latestData.volume_surge?.ce;
+      const peS = latestData.volume_surge?.pe;
+      document.getElementById('ceSurgeText').textContent = ceS
+        ? `CE: ${ceS.strike} (${fmtL(ceS.vol)}${ceS.vol_chg > 0 ? ' | +' + fmtL(ceS.vol_chg) : ''})`
+        : 'CE: --';
+      document.getElementById('peSurgeText').textContent = peS
+        ? `PE: ${peS.strike} (${fmtL(peS.vol)}${peS.vol_chg > 0 ? ' | +' + fmtL(peS.vol_chg) : ''})`
+        : 'PE: --';
+
+      renderTrendingChart(latestData.trending);
+      renderStrikeChart(latestData.rows);
+      renderTable();
     }
 
-    function buildupBadge(text) {
-      const colors = {
-        "Long Buildup": "bg-emerald-500/20 text-emerald-300",
-        "Short Buildup": "bg-rose-500/20 text-rose-300",
-        "Short Covering": "bg-sky-500/20 text-sky-300",
-        "Long Unwinding": "bg-amber-500/20 text-amber-300",
-        "Neutral": "bg-slate-700 text-slate-400"
-      };
-      return `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium ${colors[text] || ''}">${text}</span>`;
-    }
-
-    function renderCharts(data) {
-      const tLabels = data.trending.map(x => x.time);
-      const tDiff = data.trending.map(x => (x.diff / 100000).toFixed(2));
+    function renderTrendingChart(history) {
+      const ctx = document.getElementById('trendingChart').getContext('2d');
+      const labels = history.map(h => h.time);
+      const diffs = history.map(h => (h.diff / 100000).toFixed(2));
 
       if (trendingChart) trendingChart.destroy();
-      trendingChart = new Chart(document.getElementById("trendingChart"), {
-        type: "line",
+      trendingChart = new Chart(ctx, {
+        type: 'line',
         data: {
-          labels: tLabels,
+          labels,
           datasets: [{
-            label: "Put - Call Chg OI (Lakhs)",
-            data: tDiff,
-            borderColor: "#10b981",
-            backgroundColor: "rgba(16, 185, 129, 0.12)",
+            label: 'Put - Call Chg OI (Lakhs)',
+            data: diffs,
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16,185,129,0.12)',
             fill: true,
             tension: 0.3
           }]
         },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#cbd5e1" } } }, scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" } } } }
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1' } } },
+          scales: {
+            x: { ticks: { color: '#64748b', maxTicksLimit: 8 } },
+            y: { ticks: { color: '#94a3b8' } }
+          }
+        }
       });
+    }
 
-      const sLabels = data.rows.map(r => r.strike);
-      const ceVals = data.rows.map(r => (r.ce[barMode] / 100000).toFixed(2));
-      const peVals = data.rows.map(r => (r.pe[barMode] / 100000).toFixed(2));
+    function renderStrikeChart(rows) {
+      const ctx = document.getElementById('strikeChart').getContext('2d');
+      const labels = rows.map(r => r.strike);
+      const ceVals = rows.map(r => (r.ce[barMode] / 100000).toFixed(2));
+      const peVals = rows.map(r => (r.pe[barMode] / 100000).toFixed(2));
 
       if (strikeChart) strikeChart.destroy();
-      strikeChart = new Chart(document.getElementById("strikeChart"), {
-        type: "bar",
+      strikeChart = new Chart(ctx, {
+        type: 'bar',
         data: {
-          labels: sLabels,
+          labels,
           datasets: [
-            { label: "Call (Lakhs)", data: ceVals, backgroundColor: "#f43f5e" },
-            { label: "Put (Lakhs)", data: peVals, backgroundColor: "#10b981" }
+            { label: 'Call (Lakhs)', data: ceVals, backgroundColor: '#f43f5e' },
+            { label: 'Put (Lakhs)', data: peVals, backgroundColor: '#10b981' }
           ]
         },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#cbd5e1" } } }, scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" } } } }
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1' } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' } },
+            y: { ticks: { color: '#94a3b8' } }
+          }
+        }
       });
     }
 
     function renderTable() {
-      if (!lastData) return;
-      const highlightDelta = document.getElementById("deltaFilter").checked;
-      const body = document.getElementById("ocBody");
+      if (!latestData) return;
+      const highlightDelta = document.getElementById('deltaFilter').checked;
+      const tbody = document.getElementById('chainBody');
 
-      body.innerHTML = lastData.rows.map(r => {
-        const ceSweet = highlightDelta && Math.abs(r.ce.delta) >= 0.30 && Math.abs(r.ce.delta) <= 0.50;
-        const peSweet = highlightDelta && Math.abs(r.pe.delta) >= 0.30 && Math.abs(r.pe.delta) <= 0.50;
-        const rowBg = r.is_atm ? "bg-indigo-950/60 font-semibold" : "hover:bg-slate-800/40";
+      tbody.innerHTML = latestData.rows.map(r => {
+        const ceD = Math.abs(r.ce.delta);
+        const peD = Math.abs(r.pe.delta);
+        const ceSweet = highlightDelta && ceD >= 0.30 && ceD <= 0.50;
+        const peSweet = highlightDelta && peD >= 0.30 && peD <= 0.50;
+        const atmCls = r.is_atm ? 'bg-indigo-500/20 font-bold' : '';
+
+        const ceVolHtml = r.ce.is_surge
+          ? `<span class="text-amber-300 font-bold">🔥 ${fmtL(r.ce.vol)}</span>${r.ce.vol_chg > 0 ? `<div class="text-[10px] text-amber-400">+${fmtL(r.ce.vol_chg)}</div>` : ''}`
+          : `${fmtL(r.ce.vol)}${r.ce.vol_chg > 0 ? `<div class="text-[10px] text-slate-400">+${fmtL(r.ce.vol_chg)}</div>` : ''}`;
+
+        const peVolHtml = r.pe.is_surge
+          ? `<span class="text-amber-300 font-bold">🔥 ${fmtL(r.pe.vol)}</span>${r.pe.vol_chg > 0 ? `<div class="text-[10px] text-amber-400">+${fmtL(r.pe.vol_chg)}</div>` : ''}`
+          : `${fmtL(r.pe.vol)}${r.pe.vol_chg > 0 ? `<div class="text-[10px] text-slate-400">+${fmtL(r.pe.vol_chg)}</div>` : ''}`;
 
         return `
-          <tr class="${rowBg}">
-            <td class="p-2">${fmt(r.ce.oi)}</td>
-            <td class="p-2 ${r.ce.chg_oi >= 0 ? 'text-rose-400' : 'text-emerald-400'}">${fmt(r.ce.chg_oi)}</td>
+          <tr class="${atmCls} hover:bg-slate-800/40">
+            <td class="p-2">${fmtL(r.ce.oi)}</td>
+            <td class="p-2 ${r.ce.chg_oi >= 0 ? 'text-rose-400' : 'text-emerald-400'}">${fmtL(r.ce.chg_oi)}</td>
+            <td class="p-2 ${r.ce.is_surge ? 'bg-amber-500/15' : ''}">${ceVolHtml}</td>
             <td class="p-2 text-center">${buildupBadge(r.ce.buildup)}</td>
             <td class="p-2 ${ceSweet ? 'bg-amber-500/20 text-amber-300 font-bold' : ''}">${r.ce.delta}</td>
-            <td class="p-2 text-white">${r.ce.ltp}</td>
-            <td class="p-2 text-center bg-slate-800/80 text-white font-bold">${r.strike} ${r.is_atm ? '★' : ''}</td>
-            <td class="p-2 text-white">${r.pe.ltp}</td>
+            <td class="p-2 font-medium">${r.ce.ltp}</td>
+            <td class="p-2 text-center bg-slate-800/80 font-bold text-white">${r.strike}${r.is_atm ? ' ★' : ''}</td>
+            <td class="p-2 font-medium">${r.pe.ltp}</td>
             <td class="p-2 ${peSweet ? 'bg-amber-500/20 text-amber-300 font-bold' : ''}">${r.pe.delta}</td>
             <td class="p-2 text-center">${buildupBadge(r.pe.buildup)}</td>
-            <td class="p-2 ${r.pe.chg_oi >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmt(r.pe.chg_oi)}</td>
-            <td class="p-2">${fmt(r.pe.oi)}</td>
+            <td class="p-2 ${r.pe.is_surge ? 'bg-amber-500/15' : ''}">${peVolHtml}</td>
+            <td class="p-2 ${r.pe.chg_oi >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtL(r.pe.chg_oi)}</td>
+            <td class="p-2">${fmtL(r.pe.oi)}</td>
           </tr>
         `;
-      }).join("");
+      }).join('');
     }
 
-    async function fetchData() {
-      const sym = document.getElementById("symbolSelect").value;
-      const exp = document.getElementById("expirySelect").value;
-      const res = await fetch(`/api/oi-data/${sym}?expiry=${exp}`);
-      const data = await res.json();
-      lastData = data;
-
-      const badge = document.getElementById("modeBadge");
-      badge.textContent = data.mode;
-      badge.className = data.mode === "LIVE"
-        ? "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300"
-        : "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-500/20 text-amber-300";
-
-      document.getElementById("spotPrice").textContent = data.spot;
-      document.getElementById("ceChgTotal").textContent = fmt(data.totals.ce_chg);
-      document.getElementById("peChgTotal").textContent = fmt(data.totals.pe_chg);
-      const diffEl = document.getElementById("oiDiff");
-      diffEl.textContent = fmt(data.totals.diff);
-      diffEl.className = `text-xl font-bold mt-1 ${data.totals.diff >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
-
-      document.getElementById("pcrVal").textContent = data.pcr;
-      document.getElementById("sentimentVal").textContent = data.sentiment;
-
-      renderCharts(data);
-      renderTable();
-    }
-
-    function resetTimer() {
+    function startAutoRefresh() {
       if (timer) clearInterval(timer);
-      const ms = parseInt(document.getElementById("intervalSelect").value);
+      const ms = parseInt(document.getElementById('intervalSelect').value, 10);
       timer = setInterval(fetchData, ms);
     }
 
-    document.getElementById("symbolSelect").addEventListener("change", async () => { await loadExpiries(); await fetchData(); });
-    document.getElementById("expirySelect").addEventListener("change", fetchData);
-    document.getElementById("intervalSelect").addEventListener("change", resetTimer);
+    document.getElementById('symbolSelect').addEventListener('change', async () => {
+      await loadExpiries();
+      await fetchData();
+    });
+    document.getElementById('expirySelect').addEventListener('change', fetchData);
+    document.getElementById('intervalSelect').addEventListener('change', startAutoRefresh);
 
     (async () => {
       await loadExpiries();
       await fetchData();
-      resetTimer();
+      startAutoRefresh();
     })();
   </script>
 </body>
