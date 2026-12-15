@@ -26,6 +26,7 @@ INDICES = {
 
 EXPIRY_MAP: Dict[str, Dict[str, str]] = {k: {} for k in INDICES}
 TRENDING_HISTORY: Dict[str, List[dict]] = {k: [] for k in INDICES}
+PREV_VOLUMES: Dict[str, Dict[str, int]] = {}
 
 
 class TokenUpdate(BaseModel):
@@ -64,6 +65,10 @@ def generate_mock_data(symbol: str):
         pe_oi = random.randint(200000, 3500000)
         ce_chg = random.randint(-300000, 800000)
         pe_chg = random.randint(-300000, 950000)
+        ce_vol = random.randint(500000, 9000000)
+        pe_vol = random.randint(500000, 9000000)
+        ce_vol_chg = random.randint(10000, 250000)
+        pe_vol_chg = random.randint(10000, 250000)
 
         ce_ltp = round(max(5.0, (spot - strike) + 120 + random.uniform(-10, 10)), 2)
         pe_ltp = round(max(5.0, (strike - spot) + 120 + random.uniform(-10, 10)), 2)
@@ -79,14 +84,14 @@ def generate_mock_data(symbol: str):
             "strike": strike,
             "is_atm": strike == atm,
             "ce": {
-                "oi": ce_oi, "chg_oi": ce_chg, "ltp": ce_ltp,
-                "p_chg": ce_p_chg, "delta": ce_delta,
-                "buildup": get_buildup(ce_p_chg, ce_chg)
+                "oi": ce_oi, "chg_oi": ce_chg, "vol": ce_vol, "vol_chg": ce_vol_chg,
+                "ltp": ce_ltp, "p_chg": ce_p_chg, "delta": ce_delta,
+                "buildup": get_buildup(ce_p_chg, ce_chg), "is_surge": False
             },
             "pe": {
-                "oi": pe_oi, "chg_oi": pe_chg, "ltp": pe_ltp,
-                "p_chg": pe_p_chg, "delta": pe_delta,
-                "buildup": get_buildup(pe_p_chg, pe_chg)
+                "oi": pe_oi, "chg_oi": pe_chg, "vol": pe_vol, "vol_chg": pe_vol_chg,
+                "ltp": pe_ltp, "p_chg": pe_p_chg, "delta": pe_delta,
+                "buildup": get_buildup(pe_p_chg, pe_chg), "is_surge": False
             }
         })
 
@@ -176,6 +181,9 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
     mode = "DEMO"
     rows = []
     spot = atm = tot_ce_oi = tot_pe_oi = tot_ce_chg = tot_pe_chg = 0
+    vol_key = f"{symbol}_{expiry or 'default'}"
+    if vol_key not in PREV_VOLUMES:
+        PREV_VOLUMES[vol_key] = {}
 
     if CREDENTIALS["client_id"] and CREDENTIALS["access_token"] and expiry != "DEMO-EXPIRY":
         url = "https://api-t1.fyers.in/data/options-chain-v3"
@@ -211,14 +219,20 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
 
                         oi = int(item.get("oi", 0))
                         chg_oi = int(item.get("oich", 0))
+                        vol = int(item.get("volume", 0))
                         ltp = round(float(item.get("ltp", 0)), 2)
                         p_chg = round(float(item.get("ltpch", 0)), 2)
                         delta = round(float(item.get("greeks", {}).get("delta", 0)), 2)
 
+                        cache_id = f"{strike_val}_{opt_type}"
+                        prev_v = PREV_VOLUMES[vol_key].get(cache_id)
+                        vol_chg = max(0, vol - prev_v) if prev_v is not None else 0
+                        PREV_VOLUMES[vol_key][cache_id] = vol
+
                         leg = {
-                            "oi": oi, "chg_oi": chg_oi, "ltp": ltp,
-                            "p_chg": p_chg, "delta": delta,
-                            "buildup": get_buildup(p_chg, chg_oi),
+                            "oi": oi, "chg_oi": chg_oi, "vol": vol, "vol_chg": vol_chg,
+                            "ltp": ltp, "p_chg": p_chg, "delta": delta,
+                            "buildup": get_buildup(p_chg, chg_oi), "is_surge": False
                         }
 
                         if opt_type == "CE":
@@ -231,7 +245,10 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                             tot_pe_chg += chg_oi
 
                     atm = round(spot / step) * step
-                    default_leg = {"oi": 0, "chg_oi": 0, "ltp": 0, "p_chg": 0, "delta": 0, "buildup": "Neutral"}
+                    default_leg = {
+                        "oi": 0, "chg_oi": 0, "vol": 0, "vol_chg": 0,
+                        "ltp": 0, "p_chg": 0, "delta": 0, "buildup": "Neutral", "is_surge": False
+                    }
                     for s in sorted(strikes_dict.keys()):
                         rows.append({
                             "strike": s,
@@ -244,6 +261,30 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
 
     if mode == "DEMO":
         spot, atm, rows, tot_ce_oi, tot_pe_oi, tot_ce_chg, tot_pe_chg = generate_mock_data(symbol)
+
+    # Identify Top Volume Surge Strikes (by vol_chg, fallback to total vol on first load)
+    top_ce = None
+    top_pe = None
+    if rows:
+        ce_has_chg = any(r["ce"]["vol_chg"] > 0 for r in rows)
+        pe_has_chg = any(r["pe"]["vol_chg"] > 0 for r in rows)
+        best_ce_row = max(rows, key=lambda r: r["ce"]["vol_chg"] if ce_has_chg else r["ce"]["vol"])
+        best_pe_row = max(rows, key=lambda r: r["pe"]["vol_chg"] if pe_has_chg else r["pe"]["vol"])
+
+        if best_ce_row["ce"]["vol"] > 0:
+            best_ce_row["ce"]["is_surge"] = True
+            top_ce = {
+                "strike": best_ce_row["strike"],
+                "vol": best_ce_row["ce"]["vol"],
+                "vol_chg": best_ce_row["ce"]["vol_chg"],
+            }
+        if best_pe_row["pe"]["vol"] > 0:
+            best_pe_row["pe"]["is_surge"] = True
+            top_pe = {
+                "strike": best_pe_row["strike"],
+                "vol": best_pe_row["pe"]["vol"],
+                "vol_chg": best_pe_row["pe"]["vol_chg"],
+            }
 
     pcr = round(tot_pe_oi / tot_ce_oi, 2) if tot_ce_oi > 0 else 0
     oi_diff = tot_pe_chg - tot_ce_chg
@@ -266,6 +307,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         "atm": atm,
         "pcr": pcr,
         "sentiment": sentiment,
+        "volume_surge": {"ce": top_ce, "pe": top_pe},
         "totals": {
             "ce_oi": tot_ce_oi,
             "pe_oi": tot_pe_oi,
@@ -275,5 +317,5 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         },
         "rows": rows,
         "trending": TRENDING_HISTORY[symbol],
-        }
-        
+                        }
+            
