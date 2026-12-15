@@ -22,6 +22,7 @@ INDICES = {
     "NIFTY": {"symbol": "NSE:NIFTY50-INDEX", "step": 50},
     "BANKNIFTY": {"symbol": "NSE:NIFTYBANK-INDEX", "step": 100},
     "FINNIFTY": {"symbol": "NSE:FINNIFTY-INDEX", "step": 50},
+    "SENSEX": {"symbol": "BSE:SENSEX-INDEX", "step": 100},
 }
 
 EXPIRY_MAP: Dict[str, Dict[str, str]] = {k: {} for k in INDICES}
@@ -46,8 +47,19 @@ def get_buildup(price_chg: float, oi_chg: int) -> str:
     return "Neutral"
 
 
+def get_oh_ol(o: float, h: float, l: float, tol: float = 0.05) -> str:
+    if o <= 0 or h <= l:
+        return ""
+    if abs(o - h) <= tol:
+        return "O=H"
+    if abs(o - l) <= tol:
+        return "O=L"
+    return ""
+
+
 def generate_mock_data(symbol: str):
-    base_spot = 24800 if symbol == "NIFTY" else (52500 if symbol == "BANKNIFTY" else 23600)
+    base_map = {"NIFTY": 24800, "BANKNIFTY": 52500, "FINNIFTY": 23600, "SENSEX": 81500}
+    base_spot = base_map.get(symbol, 24800)
     step = INDICES[symbol]["step"]
     spot = round(base_spot + random.uniform(-40, 40), 2)
     atm = round(spot / step) * step
@@ -86,16 +98,19 @@ def generate_mock_data(symbol: str):
             "ce": {
                 "oi": ce_oi, "chg_oi": ce_chg, "vol": ce_vol, "vol_chg": ce_vol_chg,
                 "ltp": ce_ltp, "p_chg": ce_p_chg, "delta": ce_delta,
-                "buildup": get_buildup(ce_p_chg, ce_chg), "is_surge": False
+                "buildup": get_buildup(ce_p_chg, ce_chg), "is_surge": False,
+                "oh_ol": random.choice(["", "", "", "O=H", "O=L"])
             },
             "pe": {
                 "oi": pe_oi, "chg_oi": pe_chg, "vol": pe_vol, "vol_chg": pe_vol_chg,
                 "ltp": pe_ltp, "p_chg": pe_p_chg, "delta": pe_delta,
-                "buildup": get_buildup(pe_p_chg, pe_chg), "is_surge": False
+                "buildup": get_buildup(pe_p_chg, pe_chg), "is_surge": False,
+                "oh_ol": random.choice(["", "", "", "O=H", "O=L"])
             }
         })
 
-    return spot, atm, rows, tot_ce_oi, tot_pe_oi, tot_ce_chg, tot_pe_chg
+    spot_ohl = {"open": spot, "high": round(spot + 45, 2), "low": spot}
+    return spot, atm, rows, tot_ce_oi, tot_pe_oi, tot_ce_chg, tot_pe_chg, "O=L", spot_ohl
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -155,7 +170,7 @@ async def set_token(data: TokenUpdate):
 @app.get("/api/expiries/{symbol}")
 async def get_expiries(symbol: str):
     symbol = symbol.upper()
-    if not CREDENTIALS["client_id"] or not CREDENTIALS["access_token"]:
+    if symbol not in INDICES or not CREDENTIALS["client_id"] or not CREDENTIALS["access_token"]:
         return {"mode": "DEMO", "expiries": ["DEMO-EXPIRY"]}
 
     url = "https://api-t1.fyers.in/data/options-chain-v3"
@@ -178,9 +193,15 @@ async def get_expiries(symbol: str):
 @app.get("/api/oi-data/{symbol}")
 async def get_oi_data(symbol: str, expiry: Optional[str] = None):
     symbol = symbol.upper()
+    if symbol not in INDICES:
+        symbol = "NIFTY"
+
     mode = "DEMO"
     rows = []
     spot = atm = tot_ce_oi = tot_pe_oi = tot_ce_chg = tot_pe_chg = 0
+    spot_oh_ol = ""
+    spot_ohl = {"open": 0, "high": 0, "low": 0}
+
     vol_key = f"{symbol}_{expiry or 'default'}"
     if vol_key not in PREV_VOLUMES:
         PREV_VOLUMES[vol_key] = {}
@@ -205,6 +226,8 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                     mode = "LIVE"
                     step = INDICES[symbol]["step"]
                     strikes_dict: Dict[int, dict] = {}
+                    sym_to_leg: Dict[str, tuple] = {}
+                    quote_symbols = [INDICES[symbol]["symbol"]]
 
                     for item in oc_list:
                         sp = item.get("strike_price", -1)
@@ -232,8 +255,14 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                         leg = {
                             "oi": oi, "chg_oi": chg_oi, "vol": vol, "vol_chg": vol_chg,
                             "ltp": ltp, "p_chg": p_chg, "delta": delta,
-                            "buildup": get_buildup(p_chg, chg_oi), "is_surge": False
+                            "buildup": get_buildup(p_chg, chg_oi), "is_surge": False,
+                            "oh_ol": ""
                         }
+
+                        opt_sym = item.get("symbol", "")
+                        if opt_sym and len(quote_symbols) < 50:
+                            quote_symbols.append(opt_sym)
+                            sym_to_leg[opt_sym] = (strike_val, opt_type.lower())
 
                         if opt_type == "CE":
                             strikes_dict[strike_val]["ce"] = leg
@@ -244,10 +273,34 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                             tot_pe_oi += oi
                             tot_pe_chg += chg_oi
 
+                    # Fetch Open/High/Low for Spot & Option Strikes
+                    try:
+                        qr = await client.get(
+                            "https://api-t1.fyers.in/data/quotes",
+                            params={"symbols": ",".join(quote_symbols)},
+                            headers=headers,
+                        )
+                        qdata = qr.json().get("d", [])
+                        for q in qdata:
+                            n = q.get("n", "")
+                            v = q.get("v", {})
+                            o = float(v.get("open_price", 0))
+                            h = float(v.get("high_price", 0))
+                            l = float(v.get("low_price", 0))
+                            if n == INDICES[symbol]["symbol"]:
+                                spot_ohl = {"open": round(o, 2), "high": round(h, 2), "low": round(l, 2)}
+                                spot_oh_ol = get_oh_ol(o, h, l, tol=0.5)
+                            elif n in sym_to_leg:
+                                st, side = sym_to_leg[n]
+                                strikes_dict[st][side]["oh_ol"] = get_oh_ol(o, h, l, tol=0.05)
+                    except Exception:
+                        pass
+
                     atm = round(spot / step) * step
                     default_leg = {
                         "oi": 0, "chg_oi": 0, "vol": 0, "vol_chg": 0,
-                        "ltp": 0, "p_chg": 0, "delta": 0, "buildup": "Neutral", "is_surge": False
+                        "ltp": 0, "p_chg": 0, "delta": 0, "buildup": "Neutral",
+                        "is_surge": False, "oh_ol": ""
                     }
                     for s in sorted(strikes_dict.keys()):
                         rows.append({
@@ -260,9 +313,9 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
             pass
 
     if mode == "DEMO":
-        spot, atm, rows, tot_ce_oi, tot_pe_oi, tot_ce_chg, tot_pe_chg = generate_mock_data(symbol)
+        spot, atm, rows, tot_ce_oi, tot_pe_oi, tot_ce_chg, tot_pe_chg, spot_oh_ol, spot_ohl = generate_mock_data(symbol)
 
-    # Identify Top Volume Surge Strikes (by vol_chg, fallback to total vol on first load)
+    # Identify Top Volume Surge Strikes
     top_ce = None
     top_pe = None
     if rows:
@@ -304,6 +357,8 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         "mode": mode,
         "symbol": symbol,
         "spot": spot,
+        "spot_oh_ol": spot_oh_ol,
+        "spot_ohl": spot_ohl,
         "atm": atm,
         "pcr": pcr,
         "sentiment": sentiment,
@@ -317,5 +372,5 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         },
         "rows": rows,
         "trending": TRENDING_HISTORY[symbol],
-                        }
-            
+        }
+    
