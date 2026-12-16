@@ -79,7 +79,6 @@ def cpr_pos(ltp: float, cpr: Optional[dict]) -> str:
     return "CPR"
 
 
- def fetch_cpr_for_symbols(client: httpx.AsyncClient, headers: dict, symbols: List[str]):
  CPR_IN_PROGRESS = set()
 
 
