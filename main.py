@@ -79,41 +79,62 @@ def cpr_pos(ltp: float, cpr: Optional[dict]) -> str:
     return "CPR"
 
 
+ def fetch_cpr_for_symbols(client: httpx.AsyncClient, headers: dict, symbols: List[str]):
+ CPR_IN_PROGRESS = set()
+
+
+async def _bg_fetch_cpr(headers: dict, symbols: List[str], today_str: str, from_str: str):
+    try:
+        async with httpx.AsyncClient(timeout=15) as bg_client:
+            for sym in symbols:
+                key = f"{today_str}_{sym}"
+                if CPR_CACHE.get(key):
+                    continue
+                for _ in range(2):
+                    try:
+                        await asyncio.sleep(0.35)
+                        r = await bg_client.get(
+                            "https://api-t1.fyers.in/data/history",
+                            params={
+                                "symbol": sym,
+                                "resolution": "D",
+                                "date_format": "1",
+                                "range_from": from_str,
+                                "range_to": today_str,
+                                "cont_flag": "1",
+                            },
+                            headers=headers,
+                        )
+                        if r.status_code == 429:
+                            await asyncio.sleep(1.5)
+                            continue
+                        data = r.json()
+                        if data.get("code") == -429:
+                            await asyncio.sleep(1.5)
+                            continue
+                        candles = data.get("candles", [])
+                        if candles:
+                            last_dt = datetime.fromtimestamp(candles[-1][0]).strftime("%Y-%m-%d")
+                            prev = candles[-2] if (last_dt == today_str and len(candles) >= 2) else candles[-1]
+                            CPR_CACHE[key] = calc_cpr(float(prev[2]), float(prev[3]), float(prev[4]))
+                        break
+                    except Exception:
+                        await asyncio.sleep(0.5)
+    finally:
+        for sym in symbols:
+            CPR_IN_PROGRESS.discard(f"{today_str}_{sym}")
+
+
 async def fetch_cpr_for_symbols(client: httpx.AsyncClient, headers: dict, symbols: List[str]):
     today_str = datetime.now().strftime("%Y-%m-%d")
-    from_str = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
-    missing = [s for s in symbols if f"{today_str}_{s}" not in CPR_CACHE]
+    from_str = (datetime.now() - timedelta(days=10)).strftime("%Y-%m-%d")
+    missing = [s for s in symbols if not CPR_CACHE.get(f"{today_str}_{s}") and f"{today_str}_{s}" not in CPR_IN_PROGRESS]
     if not missing:
         return
-
-    sem = asyncio.Semaphore(8)
-
-    async def get_one(sym: str):
-        async with sem:
-            try:
-                r = await client.get(
-                    "https://api-t1.fyers.in/data/history",
-                    params={
-                        "symbol": sym,
-                        "resolution": "D",
-                        "date_format": "1",
-                        "range_from": from_str,
-                        "range_to": today_str,
-                        "cont_flag": "1",
-                    },
-                    headers=headers,
-                )
-                candles = r.json().get("candles", [])
-                if candles:
-                    last_dt = datetime.fromtimestamp(candles[-1][0]).strftime("%Y-%m-%d")
-                    prev = candles[-2] if (last_dt == today_str and len(candles) >= 2) else candles[-1]
-                    CPR_CACHE[f"{today_str}_{sym}"] = calc_cpr(float(prev[2]), float(prev[3]), float(prev[4]))
-                else:
-                    CPR_CACHE[f"{today_str}_{sym}"] = {}
-            except Exception:
-                pass
-
-    await asyncio.gather(*(get_one(s) for s in missing))
+    for s in missing:
+        CPR_IN_PROGRESS.add(f"{today_str}_{s}")
+    asyncio.create_task(_bg_fetch_cpr(dict(headers), missing, today_str, from_str))
+    
 
 
 def generate_mock_data(symbol: str):
