@@ -9,6 +9,10 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
+    @keyframes flashUp { 0% { background-color: rgba(16,185,129,0.45); } 100% { background-color: transparent; } }
+    @keyframes flashDown { 0% { background-color: rgba(244,63,94,0.45); } 100% { background-color: transparent; } }
+    .tick-up { animation: flashUp 0.7s ease-out; border-radius: 4px; }
+    .tick-down { animation: flashDown 0.7s ease-out; border-radius: 4px; }
     body.light-theme { background-color: #f1f5f9 !important; color: #0f172a !important; }
     body.light-theme .bg-slate-900 { background-color: #ffffff !important; border-color: #cbd5e1 !important; }
     body.light-theme .bg-slate-800, body.light-theme .bg-slate-800\/80 { background-color: #e2e8f0 !important; color: #0f172a !important; }
@@ -58,8 +62,8 @@
   <!-- Summary Cards -->
   <div class="max-w-7xl mx-auto grid grid-cols-2 md:grid-cols-5 gap-3 mb-3">
     <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-800">
-      <div class="text-xs text-slate-400">Spot Price</div>
-      <div id="spotPrice" class="text-xl font-bold text-white mt-1">--</div>
+      <div class="text-xs text-slate-400">Spot Price <span class="text-[10px] text-emerald-400">● 2s Live</span></div>
+      <div id="spotPrice" class="text-xl font-bold text-white mt-1 inline-block px-1">--</div>
     </div>
     <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-800">
       <div class="text-xs text-slate-400">Total Call Chg OI</div>
@@ -82,7 +86,7 @@
     </div>
   </div>
 
-  <!-- High Probability Banner -->
+  <!-- Banners -->
   <div class="max-w-7xl mx-auto bg-emerald-500/10 border border-emerald-500/35 rounded-xl px-4 py-2.5 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-emerald-300">⭐ High Probability Strikes <span class="text-[11px] font-normal text-slate-400">(OI ↑ + Vol ↑ + Long Buildup)</span></div>
     <div class="flex flex-wrap items-center gap-4 text-xs">
@@ -91,7 +95,6 @@
     </div>
   </div>
 
-  <!-- Volume Surge Banner -->
   <div class="max-w-7xl mx-auto bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-amber-300">🔥 High Volume Surge Strikes</div>
     <div class="flex flex-wrap items-center gap-4 text-xs">
@@ -100,13 +103,11 @@
     </div>
   </div>
 
-  <!-- Optional CPR Banner -->
   <div id="cprBanner" class="max-w-7xl mx-auto hidden bg-purple-500/10 border border-purple-500/30 rounded-xl px-4 py-2.5 mb-2.5 flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-purple-300">📊 Daily CPR Indicator</div>
     <div id="cprSpotText" class="text-xs font-medium text-slate-200">Spot CPR: --</div>
   </div>
 
-  <!-- Optional Open=High / Open=Low Banner -->
   <div id="ohOlBanner" class="max-w-7xl mx-auto hidden bg-sky-500/10 border border-sky-500/30 rounded-xl px-4 py-2.5 mb-4 flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-sky-300">🎯 Open = High / Open = Low Strategy</div>
     <div id="ohOlSpotText" class="text-xs font-medium text-slate-200">Spot: --</div>
@@ -131,7 +132,7 @@
     </div>
   </div>
 
-  <!-- Option Chain Table (Sticky Header + Scrollable Strikes) -->
+  <!-- Option Chain Table -->
   <div class="max-w-7xl mx-auto bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
     <div class="p-4 border-b border-slate-800 flex flex-wrap justify-between items-center gap-3">
       <h2 class="text-sm font-semibold text-slate-200">Option Chain, Volume & Buildup</h2>
@@ -155,7 +156,7 @@
         <thead class="text-slate-400">
           <tr>
             <th class="p-2 sticky top-0 z-10 bg-slate-800">CE OI</th>
-            <th class="p-2 sticky top-0 z-10 bg-slate-800">CE CHG OI</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">CE CHG OI (%)</th>
             <th class="p-2 sticky top-0 z-10 bg-slate-800">CE VOL</th>
             <th class="p-2 sticky top-0 z-10 bg-slate-800 text-center">CE BUILDUP</th>
             <th class="p-2 sticky top-0 z-10 bg-slate-800">CE DELTA</th>
@@ -165,7 +166,7 @@
             <th class="p-2 sticky top-0 z-10 bg-slate-800">PE DELTA</th>
             <th class="p-2 sticky top-0 z-10 bg-slate-800 text-center">PE BUILDUP</th>
             <th class="p-2 sticky top-0 z-10 bg-slate-800">PE VOL</th>
-            <th class="p-2 sticky top-0 z-10 bg-slate-800">PE CHG OI</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">PE CHG OI (%)</th>
             <th class="p-2 sticky top-0 z-10 bg-slate-800">PE OI</th>
           </tr>
         </thead>
@@ -190,8 +191,16 @@
   </div>
 
   <script>
-    let latestData = null, barMode = 'chg_oi', timer = null, trendingChart = null, strikeChart = null;
+    let latestData = null, barMode = 'chg_oi', timer = null, ltpTimer = null, trendingChart = null, strikeChart = null;
     const fmtL = (n) => ((n || 0) / 100000).toFixed(2) + ' L';
+    const fmtPct = (p) => `${p > 0 ? '+' : ''}${p || 0}%`;
+
+    function flashEl(el, newVal, oldVal) {
+      if (!el || newVal === oldVal) return;
+      el.classList.remove('tick-up', 'tick-down');
+      void el.offsetWidth;
+      el.classList.add(newVal > oldVal ? 'tick-up' : 'tick-down');
+    }
 
     function toggleTheme() {
       const isLight = document.body.classList.toggle('light-theme');
@@ -305,6 +314,36 @@
       renderBanners();
     }
 
+    async function fetchLiveLtp() {
+      if (!latestData || latestData.mode !== 'LIVE') return;
+      try {
+        const sym = document.getElementById('symbolSelect').value;
+                const data = await (await fetch(`/api/live-ltp/${sym}`)).json();
+        if (data.spot) {
+          const spEl = document.getElementById('spotPrice');
+          flashEl(spEl, data.spot, latestData.spot);
+          spEl.textContent = data.spot;
+          latestData.spot = data.spot;
+        }
+        const showCPR = document.getElementById('cprToggle').checked;
+        for (const r of latestData.rows) {
+          for (const side of ['ce', 'pe']) {
+            const t = data.ticks?.[`${r.strike}_${side}`];
+            if (t && t.ltp) {
+              const el = document.getElementById(`ltp-${side}-${r.strike}`);
+              if (el) { flashEl(el, t.ltp, r[side].ltp); el.textContent = t.ltp; }
+              r[side].ltp = t.ltp;
+              if (t.cpr_pos) {
+                r[side].cpr_pos = t.cpr_pos;
+                const cEl = document.getElementById(`cpr-${side}-${r.strike}`);
+                if (cEl && showCPR) cEl.innerHTML = cprTag(t.cpr_pos);
+              }
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
     function renderTrendingChart(history) {
       if (trendingChart) trendingChart.destroy();
       trendingChart = new Chart(document.getElementById('trendingChart').getContext('2d'), {
@@ -316,14 +355,14 @@
 
     function renderStrikeChart(rows) {
       if (strikeChart) strikeChart.destroy();
-            strikeChart = new Chart(document.getElementById('strikeChart').getContext('2d'), {
+      strikeChart = new Chart(document.getElementById('strikeChart').getContext('2d'), {
         type: 'bar',
         data: { labels: rows.map(r => r.strike), datasets: [{ label: 'Call (Lakhs)', data: rows.map(r => (r.ce[barMode]/100000).toFixed(2)), backgroundColor: '#f43f5e' }, { label: 'Put (Lakhs)', data: rows.map(r => (r.pe[barMode]/100000).toFixed(2)), backgroundColor: '#10b981' }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#64748b' } } }, scales: { x: { ticks: { color: '#64748b' } }, y: { ticks: { color: '#64748b' } } } }
       });
     }
 
-     function renderTable() {
+    function renderTable() {
       if (!latestData) return;
       const hiD = document.getElementById('deltaFilter').checked;
       const showOH = document.getElementById('ohOlToggle').checked;
@@ -340,26 +379,27 @@
           : `<div class="text-[9px] text-rose-400 font-semibold">CE +${Math.abs(diffP)}%</div>`;
         return `<tr class="${r.is_atm?'bg-indigo-500/20 font-bold':''} hover:bg-slate-800/40">
           <td class="p-2">${fmtL(r.ce.oi)}</td>
-          <td class="p-2 ${r.ce.chg_oi>=0?'text-rose-400':'text-emerald-400'}">${fmtL(r.ce.chg_oi)}</td>
+          <td class="p-2 ${r.ce.chg_oi>=0?'text-rose-400':'text-emerald-400'}">${fmtL(r.ce.chg_oi)}<div class="text-[10px] opacity-80">(${fmtPct(r.ce.chg_oi_pct)})</div></td>
           <td class="p-2 ${r.ce.is_surge?'bg-amber-500/15':''}">${ceV}</td>
           <td class="p-2 text-center ${r.ce.is_high_prob?'bg-emerald-500/15':''}">${buildupBadge(r.ce.buildup,r.ce.is_high_prob)}</td>
           <td class="p-2 ${ceS?'bg-amber-500/20 text-amber-300 font-bold':''}">${r.ce.delta}</td>
-          <td class="p-2 font-medium whitespace-nowrap">${r.ce.ltp}${showCPR?cprTag(r.ce.cpr_pos):''}${showOH?ohOlTag(r.ce.oh_ol):''}</td>
+          <td class="p-2 font-medium whitespace-nowrap"><span id="ltp-ce-${r.strike}" class="px-1">${r.ce.ltp}</span><span id="cpr-ce-${r.strike}">${showCPR?cprTag(r.ce.cpr_pos):''}</span>${showOH?ohOlTag(r.ce.oh_ol):''}</td>
           <td class="p-2 text-center bg-slate-800/80 font-bold text-white">${r.strike}${r.is_atm?' ★':''}${diffHtml}</td>
-          <td class="p-2 font-medium whitespace-nowrap">${r.pe.ltp}${showCPR?cprTag(r.pe.cpr_pos):''}${showOH?ohOlTag(r.pe.oh_ol):''}</td>
+          <td class="p-2 font-medium whitespace-nowrap"><span id="ltp-pe-${r.strike}" class="px-1">${r.pe.ltp}</span><span id="cpr-pe-${r.strike}">${showCPR?cprTag(r.pe.cpr_pos):''}</span>${showOH?ohOlTag(r.pe.oh_ol):''}</td>
           <td class="p-2 ${peS?'bg-amber-500/20 text-amber-300 font-bold':''}">${r.pe.delta}</td>
           <td class="p-2 text-center ${r.pe.is_high_prob?'bg-emerald-500/15':''}">${buildupBadge(r.pe.buildup,r.pe.is_high_prob)}</td>
           <td class="p-2 ${r.pe.is_surge?'bg-amber-500/15':''}">${peV}</td>
-          <td class="p-2 ${r.pe.chg_oi>=0?'text-emerald-400':'text-rose-400'}">${fmtL(r.pe.chg_oi)}</td>
+          <td class="p-2 ${r.pe.chg_oi>=0?'text-emerald-400':'text-rose-400'}">${fmtL(r.pe.chg_oi)}<div class="text-[10px] opacity-80">(${fmtPct(r.pe.chg_oi_pct)})</div></td>
           <td class="p-2">${fmtL(r.pe.oi)}</td>
         </tr>`;
       }).join('');
-       }
-                                                                                                                                                                                                             
+    }
 
     function startAutoRefresh() {
       if (timer) clearInterval(timer);
+      if (ltpTimer) clearInterval(ltpTimer);
       timer = setInterval(fetchData, parseInt(document.getElementById('intervalSelect').value, 10));
+      ltpTimer = setInterval(fetchLiveLtp, 2000);
     }
 
     document.getElementById('symbolSelect').addEventListener('change', async () => { await loadExpiries(); await fetchData(); });
@@ -369,4 +409,3 @@
   </script>
 </body>
 </html>
-
