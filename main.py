@@ -30,6 +30,8 @@ EXPIRY_MAP: Dict[str, Dict[str, str]] = {k: {} for k in INDICES}
 TRENDING_HISTORY: Dict[str, List[dict]] = {k: [] for k in INDICES}
 PREV_VOLUMES: Dict[str, Dict[str, int]] = {}
 CPR_CACHE: Dict[str, dict] = {}
+CPR_IN_PROGRESS = set()
+LIVE_SYM_MAP: Dict[str, Dict[str, tuple]] = {}
 
 
 class TokenUpdate(BaseModel):
@@ -59,6 +61,13 @@ def get_oh_ol(o: float, h: float, l: float, tol: float = 0.05) -> str:
     return ""
 
 
+def calc_oi_pct(oi: int, chg_oi: int) -> float:
+    prev_oi = oi - chg_oi
+    if prev_oi > 0:
+        return round((chg_oi / prev_oi) * 100, 1)
+    return 100.0 if chg_oi > 0 else 0.0
+
+
 def calc_cpr(h: float, l: float, c: float) -> dict:
     p = (h + l + c) / 3.0
     bc = (h + l) / 2.0
@@ -77,9 +86,6 @@ def cpr_pos(ltp: float, cpr: Optional[dict]) -> str:
     if ltp < cpr["bc"]:
         return "<CPR"
     return "CPR"
-
-
- CPR_IN_PROGRESS = set()
 
 
 async def _bg_fetch_cpr(headers: dict, symbols: List[str], today_str: str, from_str: str):
@@ -127,13 +133,15 @@ async def _bg_fetch_cpr(headers: dict, symbols: List[str], today_str: str, from_
 async def fetch_cpr_for_symbols(client: httpx.AsyncClient, headers: dict, symbols: List[str]):
     today_str = datetime.now().strftime("%Y-%m-%d")
     from_str = (datetime.now() - timedelta(days=10)).strftime("%Y-%m-%d")
-    missing = [s for s in symbols if not CPR_CACHE.get(f"{today_str}_{s}") and f"{today_str}_{s}" not in CPR_IN_PROGRESS]
+    missing = [
+        s for s in symbols
+        if not CPR_CACHE.get(f"{today_str}_{s}") and f"{today_str}_{s}" not in CPR_IN_PROGRESS
+    ]
     if not missing:
         return
     for s in missing:
         CPR_IN_PROGRESS.add(f"{today_str}_{s}")
     asyncio.create_task(_bg_fetch_cpr(dict(headers), missing, today_str, from_str))
-    
 
 
 def generate_mock_data(symbol: str):
@@ -169,16 +177,16 @@ def generate_mock_data(symbol: str):
             "strike": strike,
             "is_atm": strike == atm,
             "ce": {
-                "oi": ce_oi, "chg_oi": ce_chg, "vol": ce_vol, "vol_chg": ce_vol_chg,
-                "ltp": ce_ltp, "p_chg": ce_p_chg, "delta": ce_delta,
-                "buildup": get_buildup(ce_p_chg, ce_chg), "is_surge": False,
+                "oi": ce_oi, "chg_oi": ce_chg, "chg_oi_pct": calc_oi_pct(ce_oi, ce_chg),
+                "vol": ce_vol, "vol_chg": ce_vol_chg, "ltp": ce_ltp, "p_chg": ce_p_chg,
+                "delta": ce_delta, "buildup": get_buildup(ce_p_chg, ce_chg), "is_surge": False,
                 "is_high_prob": False, "oh_ol": random.choice(["", "", "O=H", "O=L"]),
                 "cpr_pos": random.choice([">CPR", "CPR", "<CPR"]),
             },
             "pe": {
-                "oi": pe_oi, "chg_oi": pe_chg, "vol": pe_vol, "vol_chg": pe_vol_chg,
-                "ltp": pe_ltp, "p_chg": pe_p_chg, "delta": pe_delta,
-                "buildup": get_buildup(pe_p_chg, pe_chg), "is_surge": False,
+                "oi": pe_oi, "chg_oi": pe_chg, "chg_oi_pct": calc_oi_pct(pe_oi, pe_chg),
+                "vol": pe_vol, "vol_chg": pe_vol_chg, "ltp": pe_ltp, "p_chg": pe_p_chg,
+                "delta": pe_delta, "buildup": get_buildup(pe_p_chg, pe_chg), "is_surge": False,
                 "is_high_prob": False, "oh_ol": random.choice(["", "", "O=H", "O=L"]),
                 "cpr_pos": random.choice([">CPR", "CPR", "<CPR"]),
             },
@@ -234,7 +242,7 @@ async def fyers_callback(request: Request):
 async def set_token(data: TokenUpdate):
     CREDENTIALS["client_id"] = data.client_id.strip()
     CREDENTIALS["access_token"] = data.access_token.strip()
-    return {"status": "ok", "message": "Fyers API credentials updated!"}
+    return {"status": "ok"}
 
 
 @app.get("/api/expiries/{symbol}")
@@ -257,6 +265,43 @@ async def get_expiries(symbol: str):
     except Exception:
         pass
     return {"mode": "DEMO", "expiries": ["DEMO-EXPIRY"]}
+
+
+@app.get("/api/live-ltp/{symbol}")
+async def get_live_ltp(symbol: str):
+    symbol = symbol.upper()
+    sym_map = LIVE_SYM_MAP.get(symbol)
+    if not sym_map or not CREDENTIALS["client_id"] or not CREDENTIALS["access_token"]:
+        return {"spot": None, "ticks": {}}
+
+    headers = {"Authorization": f"{CREDENTIALS['client_id']}:{CREDENTIALS['access_token']}"}
+    spot_sym = INDICES[symbol]["symbol"]
+    all_syms = [spot_sym] + list(sym_map.keys())
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    new_spot = None
+    ticks = {}
+
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            qr = await client.get(
+                "https://api-t1.fyers.in/data/quotes",
+                params={"symbols": ",".join(all_syms[:50])},
+                headers=headers,
+            )
+            for q in qr.json().get("d", []):
+                n, v = q.get("n", ""), q.get("v", {})
+                lp = round(float(v.get("lp", 0)), 2)
+                if lp <= 0:
+                    continue
+                if n == spot_sym:
+                    new_spot = lp
+                elif n in sym_map:
+                    st, side = sym_map[n]
+                    oc = CPR_CACHE.get(f"{today_str}_{n}")
+                    ticks[f"{st}_{side}"] = {"ltp": lp, "cpr_pos": cpr_pos(lp, oc)}
+    except Exception:
+        pass
+    return {"spot": new_spot, "ticks": ticks}
 
 
 @app.get("/api/oi-data/{symbol}")
@@ -315,9 +360,9 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                         PREV_VOLUMES[vol_key][cache_id] = vol
 
                         leg = {
-                            "oi": oi, "chg_oi": chg_oi, "vol": vol, "vol_chg": vol_chg,
-                            "ltp": ltp, "p_chg": p_chg, "delta": delta,
-                            "buildup": get_buildup(p_chg, chg_oi), "is_surge": False,
+                            "oi": oi, "chg_oi": chg_oi, "chg_oi_pct": calc_oi_pct(oi, chg_oi),
+                            "vol": vol, "vol_chg": vol_chg, "ltp": ltp, "p_chg": p_chg,
+                            "delta": delta, "buildup": get_buildup(p_chg, chg_oi), "is_surge": False,
                             "is_high_prob": False, "oh_ol": "", "cpr_pos": "",
                         }
                         opt_sym = item.get("symbol", "")
@@ -333,6 +378,8 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                             strikes_dict[strike_val]["pe"] = leg
                             tot_pe_oi += oi
                             tot_pe_chg += chg_oi
+
+                    LIVE_SYM_MAP[symbol] = sym_to_leg
 
                     try:
                         qr = await client.get(
@@ -352,7 +399,6 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                     except Exception:
                         pass
 
-                    # Fetch & cache Daily CPR for Spot + Option Strikes
                     await fetch_cpr_for_symbols(client, headers, quote_symbols)
                     sc = CPR_CACHE.get(f"{today_str}_{INDICES[symbol]['symbol']}")
                     if sc:
@@ -364,9 +410,9 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
 
                     atm = round(spot / step) * step
                     default_leg = {
-                        "oi": 0, "chg_oi": 0, "vol": 0, "vol_chg": 0, "ltp": 0, "p_chg": 0,
-                        "delta": 0, "buildup": "Neutral", "is_surge": False, "is_high_prob": False,
-                        "oh_ol": "", "cpr_pos": "",
+                        "oi": 0, "chg_oi": 0, "chg_oi_pct": 0.0, "vol": 0, "vol_chg": 0, "ltp": 0,
+                        "p_chg": 0, "delta": 0, "buildup": "Neutral", "is_surge": False,
+                        "is_high_prob": False, "oh_ol": "", "cpr_pos": "",
                     }
                     for s in sorted(strikes_dict.keys()):
                         rows.append({
@@ -411,7 +457,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
             br = cands[0][1]
             br[side]["is_high_prob"] = True
             lg = br[side]
-            return {"strike": br["strike"], "chg_oi": lg["chg_oi"], "vol": lg["vol"], "ltp": lg["ltp"]}
+                        return {"strike": br["strike"], "chg_oi": lg["chg_oi"], "vol": lg["vol"], "ltp": lg["ltp"]}
 
         hp_ce = find_hp("ce", ce_has_chg, avg_ce_vol)
         hp_pe = find_hp("pe", pe_has_chg, avg_pe_vol)
@@ -430,5 +476,5 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         "high_prob": {"ce": hp_ce, "pe": hp_pe},
         "totals": {"ce_oi": tot_ce_oi, "pe_oi": tot_pe_oi, "ce_chg": tot_ce_chg, "pe_chg": tot_pe_chg, "diff": oi_diff},
         "rows": rows, "trending": TRENDING_HISTORY[symbol],
-}
+    }
     
