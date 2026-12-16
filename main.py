@@ -457,7 +457,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
             br = cands[0][1]
             br[side]["is_high_prob"] = True
             lg = br[side]
-                        return {"strike": br["strike"], "chg_oi": lg["chg_oi"], "vol": lg["vol"], "ltp": lg["ltp"]}
+            return {"strike": br["strike"], "chg_oi": lg["chg_oi"], "vol": lg["vol"], "ltp": lg["ltp"]}
 
         hp_ce = find_hp("ce", ce_has_chg, avg_ce_vol)
         hp_pe = find_hp("pe", pe_has_chg, avg_pe_vol)
