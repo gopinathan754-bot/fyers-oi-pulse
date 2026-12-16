@@ -316,4 +316,51 @@
 
     function renderStrikeChart(rows) {
       if (strikeChart) strikeChart.destroy();
-      strikeChart = new Chart(document.getElementById('strikeChart').ge
+            strikeChart = new Chart(document.getElementById('strikeChart').getContext('2d'), {
+        type: 'bar',
+        data: { labels: rows.map(r => r.strike), datasets: [{ label: 'Call (Lakhs)', data: rows.map(r => (r.ce[barMode]/100000).toFixed(2)), backgroundColor: '#f43f5e' }, { label: 'Put (Lakhs)', data: rows.map(r => (r.pe[barMode]/100000).toFixed(2)), backgroundColor: '#10b981' }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#64748b' } } }, scales: { x: { ticks: { color: '#64748b' } }, y: { ticks: { color: '#64748b' } } } }
+      });
+    }
+
+    function renderTable() {
+      if (!latestData) return;
+      const hiD = document.getElementById('deltaFilter').checked;
+      const showOH = document.getElementById('ohOlToggle').checked;
+      const showCPR = document.getElementById('cprToggle').checked;
+      document.getElementById('chainBody').innerHTML = latestData.rows.map(r => {
+        const ceS = hiD && Math.abs(r.ce.delta) >= 0.30 && Math.abs(r.ce.delta) <= 0.50;
+        const peS = hiD && Math.abs(r.pe.delta) >= 0.30 && Math.abs(r.pe.delta) <= 0.50;
+        const ceV = r.ce.is_surge ? `<span class="text-amber-300 font-bold">🔥 ${fmtL(r.ce.vol)}</span>${r.ce.vol_chg>0?`<div class="text-[10px] text-amber-400">+${fmtL(r.ce.vol_chg)}</div>`:''}` : `${fmtL(r.ce.vol)}${r.ce.vol_chg>0?`<div class="text-[10px] text-slate-400">+${fmtL(r.ce.vol_chg)}</div>`:''}`;
+        const peV = r.pe.is_surge ? `<span class="text-amber-300 font-bold">🔥 ${fmtL(r.pe.vol)}</span>${r.pe.vol_chg>0?`<div class="text-[10px] text-amber-400">+${fmtL(r.pe.vol_chg)}</div>`:''}` : `${fmtL(r.pe.vol)}${r.pe.vol_chg>0?`<div class="text-[10px] text-slate-400">+${fmtL(r.pe.vol_chg)}</div>`:''}`;
+        return `<tr class="${r.is_atm?'bg-indigo-500/20 font-bold':''} hover:bg-slate-800/40">
+          <td class="p-2">${fmtL(r.ce.oi)}</td>
+          <td class="p-2 ${r.ce.chg_oi>=0?'text-rose-400':'text-emerald-400'}">${fmtL(r.ce.chg_oi)}</td>
+          <td class="p-2 ${r.ce.is_surge?'bg-amber-500/15':''}">${ceV}</td>
+          <td class="p-2 text-center ${r.ce.is_high_prob?'bg-emerald-500/15':''}">${buildupBadge(r.ce.buildup,r.ce.is_high_prob)}</td>
+          <td class="p-2 ${ceS?'bg-amber-500/20 text-amber-300 font-bold':''}">${r.ce.delta}</td>
+          <td class="p-2 font-medium whitespace-nowrap">${r.ce.ltp}${showCPR?cprTag(r.ce.cpr_pos):''}${showOH?ohOlTag(r.ce.oh_ol):''}</td>
+          <td class="p-2 text-center bg-slate-800/80 font-bold text-white">${r.strike}${r.is_atm?' ★':''}</td>
+          <td class="p-2 font-medium whitespace-nowrap">${r.pe.ltp}${showCPR?cprTag(r.pe.cpr_pos):''}${showOH?ohOlTag(r.pe.oh_ol):''}</td>
+          <td class="p-2 ${peS?'bg-amber-500/20 text-amber-300 font-bold':''}">${r.pe.delta}</td>
+          <td class="p-2 text-center ${r.pe.is_high_prob?'bg-emerald-500/15':''}">${buildupBadge(r.pe.buildup,r.pe.is_high_prob)}</td>
+          <td class="p-2 ${r.pe.is_surge?'bg-amber-500/15':''}">${peV}</td>
+          <td class="p-2 ${r.pe.chg_oi>=0?'text-emerald-400':'text-rose-400'}">${fmtL(r.pe.chg_oi)}</td>
+          <td class="p-2">${fmtL(r.pe.oi)}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function startAutoRefresh() {
+      if (timer) clearInterval(timer);
+      timer = setInterval(fetchData, parseInt(document.getElementById('intervalSelect').value, 10));
+    }
+
+    document.getElementById('symbolSelect').addEventListener('change', async () => { await loadExpiries(); await fetchData(); });
+    document.getElementById('expirySelect').addEventListener('change', fetchData);
+    document.getElementById('intervalSelect').addEventListener('change', startAutoRefresh);
+    (async () => { await loadExpiries(); await fetchData(); startAutoRefresh(); })();
+  </script>
+</body>
+</html>
+
