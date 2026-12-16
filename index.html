@@ -8,6 +8,21 @@
   <meta name="theme-color" content="#020617" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body.light-theme { background-color: #f1f5f9 !important; color: #0f172a !important; }
+    body.light-theme .bg-slate-900 { background-color: #ffffff !important; border-color: #cbd5e1 !important; }
+    body.light-theme .bg-slate-800, body.light-theme .bg-slate-800\/80 { background-color: #e2e8f0 !important; color: #0f172a !important; }
+    body.light-theme .border-slate-800, body.light-theme .border-slate-700 { border-color: #cbd5e1 !important; }
+    body.light-theme .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]) { border-color: #e2e8f0 !important; }
+    body.light-theme .text-white, body.light-theme .text-slate-100, body.light-theme .text-slate-200 { color: #0f172a !important; }
+    body.light-theme .text-slate-300, body.light-theme .text-slate-400 { color: #475569 !important; }
+    body.light-theme .text-emerald-200, body.light-theme .text-emerald-300 { color: #047857 !important; }
+    body.light-theme .text-rose-300, body.light-theme .text-rose-400 { color: #be123c !important; }
+    body.light-theme .text-amber-300 { color: #b45309 !important; }
+    body.light-theme .text-sky-300, body.light-theme .text-sky-400 { color: #0369a1 !important; }
+    body.light-theme .text-purple-300 { color: #7e22ce !important; }
+    body.light-theme thead th { background-color: #e2e8f0 !important; color: #1e293b !important; }
+  </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen p-3 font-sans">
 
@@ -33,9 +48,10 @@
         <option value="60000">1 min</option>
         <option value="180000">3 min</option>
       </select>
-      <button onclick="fetchData()" class="bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 rounded-lg text-sm font-medium">Refresh</button>
-      <button onclick="toggleModal()" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-sm">API Settings</button>
-      <a href="/login/fyers" class="bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-lg text-sm font-medium">Login with Fyers</a>
+      <button onclick="fetchData()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-sm font-medium">Refresh</button>
+      <button id="themeBtn" onclick="toggleTheme()" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-sm">☀️ Light</button>
+      <button onclick="toggleModal()" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-sm">API Settings</button>
+      <a href="/login/fyers" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg text-sm font-medium">Login with Fyers</a>
     </div>
   </div>
 
@@ -84,6 +100,12 @@
     </div>
   </div>
 
+  <!-- Optional CPR Banner -->
+  <div id="cprBanner" class="max-w-7xl mx-auto hidden bg-purple-500/10 border border-purple-500/30 rounded-xl px-4 py-2.5 mb-2.5 flex-wrap items-center justify-between gap-2 text-sm">
+    <div class="font-semibold text-purple-300">📊 Daily CPR Indicator</div>
+    <div id="cprSpotText" class="text-xs font-medium text-slate-200">Spot CPR: --</div>
+  </div>
+
   <!-- Optional Open=High / Open=Low Banner -->
   <div id="ohOlBanner" class="max-w-7xl mx-auto hidden bg-sky-500/10 border border-sky-500/30 rounded-xl px-4 py-2.5 mb-4 flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-sky-300">🎯 Open = High / Open = Low Strategy</div>
@@ -109,30 +131,42 @@
     </div>
   </div>
 
-  <!-- Option Chain Table -->
+  <!-- Option Chain Table (Sticky Header + Scrollable Strikes) -->
   <div class="max-w-7xl mx-auto bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
     <div class="p-4 border-b border-slate-800 flex flex-wrap justify-between items-center gap-3">
       <h2 class="text-sm font-semibold text-slate-200">Option Chain, Volume & Buildup</h2>
       <div class="flex flex-wrap items-center gap-4">
+        <label class="flex items-center gap-2 text-xs text-purple-300 cursor-pointer">
+          <input type="checkbox" id="cprToggle" checked onchange="renderBanners()" class="accent-purple-400" />
+          CPR Indicator
+        </label>
         <label class="flex items-center gap-2 text-xs text-sky-300 cursor-pointer">
-          <input type="checkbox" id="ohOlToggle" onchange="renderOhOl()" class="accent-sky-400" />
-          Open=High / Open=Low Strategy
+          <input type="checkbox" id="ohOlToggle" onchange="renderBanners()" class="accent-sky-400" />
+          Open=High / Open=Low
         </label>
         <label class="flex items-center gap-2 text-xs text-amber-300 cursor-pointer">
           <input type="checkbox" id="deltaFilter" checked onchange="renderTable()" class="accent-amber-400" />
-          Highlight 0.30 - 0.50 Delta Strikes
+          0.30 - 0.50 Delta
         </label>
       </div>
     </div>
-    <div class="overflow-x-auto">
-      <table class="w-full text-xs text-right">
-        <thead class="bg-slate-800/80 text-slate-400">
+    <div class="overflow-auto max-h-[65vh]">
+      <table class="w-full text-xs text-right border-collapse">
+        <thead class="text-slate-400">
           <tr>
-            <th class="p-2">CE OI</th><th class="p-2">CE CHG OI</th><th class="p-2">CE VOL</th>
-            <th class="p-2 text-center">CE BUILDUP</th><th class="p-2">CE DELTA</th><th class="p-2">CE LTP</th>
-            <th class="p-2 text-center bg-slate-800 text-white">STRIKE</th>
-            <th class="p-2">PE LTP</th><th class="p-2">PE DELTA</th><th class="p-2 text-center">PE BUILDUP</th>
-            <th class="p-2">PE VOL</th><th class="p-2">PE CHG OI</th><th class="p-2">PE OI</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">CE OI</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">CE CHG OI</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">CE VOL</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800 text-center">CE BUILDUP</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">CE DELTA</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">CE LTP</th>
+            <th class="p-2 sticky top-0 z-20 bg-slate-800 text-center text-white">STRIKE</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">PE LTP</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">PE DELTA</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800 text-center">PE BUILDUP</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">PE VOL</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">PE CHG OI</th>
+            <th class="p-2 sticky top-0 z-10 bg-slate-800">PE OI</th>
           </tr>
         </thead>
         <tbody id="chainBody" class="divide-y divide-slate-800/70"></tbody>
@@ -149,8 +183,8 @@
       <label class="block text-xs text-slate-400 mb-1">Access Token</label>
       <textarea id="tokenInput" rows="3" placeholder="Paste daily Fyers access token" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm mb-4"></textarea>
       <div class="flex justify-end gap-2">
-        <button onclick="toggleModal()" class="px-3 py-1.5 rounded-lg bg-slate-700 text-sm">Cancel</button>
-        <button onclick="saveToken()" class="px-4 py-1.5 rounded-lg bg-emerald-600 text-sm font-medium">Save & Connect</button>
+        <button onclick="toggleModal()" class="px-3 py-1.5 rounded-lg bg-slate-700 text-white text-sm">Cancel</button>
+        <button onclick="saveToken()" class="px-4 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-medium">Save & Connect</button>
       </div>
     </div>
   </div>
@@ -158,6 +192,13 @@
   <script>
     let latestData = null, barMode = 'chg_oi', timer = null, trendingChart = null, strikeChart = null;
     const fmtL = (n) => ((n || 0) / 100000).toFixed(2) + ' L';
+
+    function toggleTheme() {
+      const isLight = document.body.classList.toggle('light-theme');
+      document.getElementById('themeBtn').textContent = isLight ? '🌙 Dark' : '☀️ Light';
+      localStorage.setItem('oi_theme', isLight ? 'light' : 'dark');
+    }
+    if (localStorage.getItem('oi_theme') === 'light') toggleTheme();
 
     function buildupBadge(b, hp) {
       const m = {'Long Buildup':'bg-emerald-500/20 text-emerald-300','Short Buildup':'bg-rose-500/20 text-rose-300','Short Covering':'bg-sky-500/20 text-sky-300','Long Unwinding':'bg-amber-500/20 text-amber-300','Neutral':'bg-slate-700 text-slate-400'};
@@ -168,6 +209,13 @@
     function ohOlTag(v) {
       if (v === 'O=H') return '<span class="ml-1 px-1 py-0.5 rounded text-[9px] font-bold bg-rose-500/25 text-rose-300">O=H</span>';
       if (v === 'O=L') return '<span class="ml-1 px-1 py-0.5 rounded text-[9px] font-bold bg-emerald-500/25 text-emerald-300">O=L</span>';
+      return '';
+    }
+
+    function cprTag(v) {
+      if (v === '>CPR') return '<span class="ml-1 px-1 py-0.5 rounded text-[9px] font-bold bg-emerald-500/25 text-emerald-300">&gt;CPR</span>';
+      if (v === '<CPR') return '<span class="ml-1 px-1 py-0.5 rounded text-[9px] font-bold bg-rose-500/25 text-rose-300">&lt;CPR</span>';
+      if (v === 'CPR') return '<span class="ml-1 px-1 py-0.5 rounded text-[9px] font-bold bg-amber-500/25 text-amber-300">CPR</span>';
       return '';
     }
 
@@ -197,16 +245,29 @@
       document.getElementById('expirySelect').innerHTML = data.expiries.map(e => `<option value="${e}">${e}</option>`).join('');
     }
 
-    function renderOhOl() {
-      const show = document.getElementById('ohOlToggle').checked;
-      const b = document.getElementById('ohOlBanner');
-      if (!show || !latestData) { b.classList.add('hidden'); b.classList.remove('flex'); }
+    function renderBanners() {
+      const showOH = document.getElementById('ohOlToggle').checked;
+      const showCPR = document.getElementById('cprToggle').checked;
+      const bOH = document.getElementById('ohOlBanner');
+      const bCPR = document.getElementById('cprBanner');
+
+      if (!showOH || !latestData) { bOH.classList.add('hidden'); bOH.classList.remove('flex'); }
       else {
-        b.classList.remove('hidden'); b.classList.add('flex');
+        bOH.classList.remove('hidden'); bOH.classList.add('flex');
         const sig = latestData.spot_oh_ol, ohl = latestData.spot_ohl || {open:0,high:0,low:0};
         const h = sig==='O=H' ? '<span class="px-2 py-0.5 rounded bg-rose-500/25 text-rose-300 font-bold">🔴 O=H Bearish</span>'
                 : (sig==='O=L' ? '<span class="px-2 py-0.5 rounded bg-emerald-500/25 text-emerald-300 font-bold">🟢 O=L Bullish</span>' : '<span class="text-slate-400">No Spot Signal</span>');
         document.getElementById('ohOlSpotText').innerHTML = `${latestData.symbol} Spot: ${h} <span class="ml-2 text-slate-400">(O:${ohl.open} | H:${ohl.high} | L:${ohl.low})</span>`;
+      }
+
+      if (!showCPR || !latestData) { bCPR.classList.add('hidden'); bCPR.classList.remove('flex'); }
+      else {
+        bCPR.classList.remove('hidden'); bCPR.classList.add('flex');
+        const c = latestData.spot_cpr || {};
+        const pHtml = c.pos==='>CPR' ? '<span class="px-2 py-0.5 rounded bg-emerald-500/25 text-emerald-300 font-bold">🟢 Above CPR</span>'
+                    : (c.pos==='<CPR' ? '<span class="px-2 py-0.5 rounded bg-rose-500/25 text-rose-300 font-bold">🔴 Below CPR</span>'
+                    : (c.pos==='CPR' ? '<span class="px-2 py-0.5 rounded bg-amber-500/25 text-amber-300 font-bold">🟡 Inside CPR</span>' : '--'));
+        document.getElementById('cprSpotText').innerHTML = `${latestData.symbol}: ${pHtml} <span class="ml-2 text-slate-400">(TC:${c.tc||0} | P:${c.pivot||0} | BC:${c.bc||0} | ${c.width||''})</span>`;
       }
       renderTable();
     }
@@ -241,7 +302,7 @@
 
       renderTrendingChart(latestData.trending);
       renderStrikeChart(latestData.rows);
-      renderOhOl();
+      renderBanners();
     }
 
     function renderTrendingChart(history) {
@@ -249,56 +310,10 @@
       trendingChart = new Chart(document.getElementById('trendingChart').getContext('2d'), {
         type: 'line',
         data: { labels: history.map(h => h.time), datasets: [{ label: 'Put - Call Chg OI (Lakhs)', data: history.map(h => (h.diff/100000).toFixed(2)), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.12)', fill: true, tension: 0.3 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#cbd5e1' } } }, scales: { x: { ticks: { color: '#64748b', maxTicksLimit: 8 } }, y: { ticks: { color: '#94a3b8' } } } }
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#64748b' } } }, scales: { x: { ticks: { color: '#64748b', maxTicksLimit: 8 } }, y: { ticks: { color: '#64748b' } } } }
       });
     }
 
     function renderStrikeChart(rows) {
       if (strikeChart) strikeChart.destroy();
-      strikeChart = new Chart(document.getElementById('strikeChart').getContext('2d'), {
-        type: 'bar',
-        data: { labels: rows.map(r => r.strike), datasets: [{ label: 'Call (Lakhs)', data: rows.map(r => (r.ce[barMode]/100000).toFixed(2)), backgroundColor: '#f43f5e' }, { label: 'Put (Lakhs)', data: rows.map(r => (r.pe[barMode]/100000).toFixed(2)), backgroundColor: '#10b981' }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#cbd5e1' } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
-      });
-    }
-
-    function renderTable() {
-      if (!latestData) return;
-      const hiD = document.getElementById('deltaFilter').checked;
-      const showOH = document.getElementById('ohOlToggle').checked;
-      document.getElementById('chainBody').innerHTML = latestData.rows.map(r => {
-        const ceS = hiD && Math.abs(r.ce.delta) >= 0.30 && Math.abs(r.ce.delta) <= 0.50;
-        const peS = hiD && Math.abs(r.pe.delta) >= 0.30 && Math.abs(r.pe.delta) <= 0.50;
-        const ceV = r.ce.is_surge ? `<span class="text-amber-300 font-bold">🔥 ${fmtL(r.ce.vol)}</span>${r.ce.vol_chg>0?`<div class="text-[10px] text-amber-400">+${fmtL(r.ce.vol_chg)}</div>`:''}` : `${fmtL(r.ce.vol)}${r.ce.vol_chg>0?`<div class="text-[10px] text-slate-400">+${fmtL(r.ce.vol_chg)}</div>`:''}`;
-        const peV = r.pe.is_surge ? `<span class="text-amber-300 font-bold">🔥 ${fmtL(r.pe.vol)}</span>${r.pe.vol_chg>0?`<div class="text-[10px] text-amber-400">+${fmtL(r.pe.vol_chg)}</div>`:''}` : `${fmtL(r.pe.vol)}${r.pe.vol_chg>0?`<div class="text-[10px] text-slate-400">+${fmtL(r.pe.vol_chg)}</div>`:''}`;
-        return `<tr class="${r.is_atm?'bg-indigo-500/20 font-bold':''} hover:bg-slate-800/40">
-          <td class="p-2">${fmtL(r.ce.oi)}</td>
-          <td class="p-2 ${r.ce.chg_oi>=0?'text-rose-400':'text-emerald-400'}">${fmtL(r.ce.chg_oi)}</td>
-          <td class="p-2 ${r.ce.is_surge?'bg-amber-500/15':''}">${ceV}</td>
-          <td class="p-2 text-center ${r.ce.is_high_prob?'bg-emerald-500/15':''}">${buildupBadge(r.ce.buildup,r.ce.is_high_prob)}</td>
-          <td class="p-2 ${ceS?'bg-amber-500/20 text-amber-300 font-bold':''}">${r.ce.delta}</td>
-          <td class="p-2 font-medium whitespace-nowrap">${r.ce.ltp}${showOH?ohOlTag(r.ce.oh_ol):''}</td>
-          <td class="p-2 text-center bg-slate-800/80 font-bold text-white">${r.strike}${r.is_atm?' ★':''}</td>
-          <td class="p-2 font-medium whitespace-nowrap">${r.pe.ltp}${showOH?ohOlTag(r.pe.oh_ol):''}</td>
-          <td class="p-2 ${peS?'bg-amber-500/20 text-amber-300 font-bold':''}">${r.pe.delta}</td>
-          <td class="p-2 text-center ${r.pe.is_high_prob?'bg-emerald-500/15':''}">${buildupBadge(r.pe.buildup,r.pe.is_high_prob)}</td>
-          <td class="p-2 ${r.pe.is_surge?'bg-amber-500/15':''}">${peV}</td>
-          <td class="p-2 ${r.pe.chg_oi>=0?'text-emerald-400':'text-rose-400'}">${fmtL(r.pe.chg_oi)}</td>
-          <td class="p-2">${fmtL(r.pe.oi)}</td>
-        </tr>`;
-      }).join('');
-    }
-
-    function startAutoRefresh() {
-      if (timer) clearInterval(timer);
-      timer = setInterval(fetchData, parseInt(document.getElementById('intervalSelect').value, 10));
-    }
-
-    document.getElementById('symbolSelect').addEventListener('change', async () => { await loadExpiries(); await fetchData(); });
-    document.getElementById('expirySelect').addEventListener('change', fetchData);
-    document.getElementById('intervalSelect').addEventListener('change', startAutoRefresh);
-    (async () => { await loadExpiries(); await fetchData(); startAutoRefresh(); })();
-  </script>
-</body>
-  </html>
-  
+      strikeChart = new Chart(document.getElementById('strikeChart').ge
