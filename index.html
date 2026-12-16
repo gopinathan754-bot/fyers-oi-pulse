@@ -323,7 +323,7 @@
       });
     }
 
-    function renderTable() {
+     function renderTable() {
       if (!latestData) return;
       const hiD = document.getElementById('deltaFilter').checked;
       const showOH = document.getElementById('ohOlToggle').checked;
@@ -333,6 +333,11 @@
         const peS = hiD && Math.abs(r.pe.delta) >= 0.30 && Math.abs(r.pe.delta) <= 0.50;
         const ceV = r.ce.is_surge ? `<span class="text-amber-300 font-bold">🔥 ${fmtL(r.ce.vol)}</span>${r.ce.vol_chg>0?`<div class="text-[10px] text-amber-400">+${fmtL(r.ce.vol_chg)}</div>`:''}` : `${fmtL(r.ce.vol)}${r.ce.vol_chg>0?`<div class="text-[10px] text-slate-400">+${fmtL(r.ce.vol_chg)}</div>`:''}`;
         const peV = r.pe.is_surge ? `<span class="text-amber-300 font-bold">🔥 ${fmtL(r.pe.vol)}</span>${r.pe.vol_chg>0?`<div class="text-[10px] text-amber-400">+${fmtL(r.pe.vol_chg)}</div>`:''}` : `${fmtL(r.pe.vol)}${r.pe.vol_chg>0?`<div class="text-[10px] text-slate-400">+${fmtL(r.pe.vol_chg)}</div>`:''}`;
+        const totO = (r.ce.oi || 0) + (r.pe.oi || 0);
+        const diffP = totO > 0 ? (((r.pe.oi - r.ce.oi) / totO) * 100).toFixed(1) : '0.0';
+        const diffHtml = r.pe.oi >= r.ce.oi
+          ? `<div class="text-[9px] text-emerald-400 font-semibold">PE +${diffP}%</div>`
+          : `<div class="text-[9px] text-rose-400 font-semibold">CE +${Math.abs(diffP)}%</div>`;
         return `<tr class="${r.is_atm?'bg-indigo-500/20 font-bold':''} hover:bg-slate-800/40">
           <td class="p-2">${fmtL(r.ce.oi)}</td>
           <td class="p-2 ${r.ce.chg_oi>=0?'text-rose-400':'text-emerald-400'}">${fmtL(r.ce.chg_oi)}</td>
@@ -340,7 +345,7 @@
           <td class="p-2 text-center ${r.ce.is_high_prob?'bg-emerald-500/15':''}">${buildupBadge(r.ce.buildup,r.ce.is_high_prob)}</td>
           <td class="p-2 ${ceS?'bg-amber-500/20 text-amber-300 font-bold':''}">${r.ce.delta}</td>
           <td class="p-2 font-medium whitespace-nowrap">${r.ce.ltp}${showCPR?cprTag(r.ce.cpr_pos):''}${showOH?ohOlTag(r.ce.oh_ol):''}</td>
-          <td class="p-2 text-center bg-slate-800/80 font-bold text-white">${r.strike}${r.is_atm?' ★':''}</td>
+          <td class="p-2 text-center bg-slate-800/80 font-bold text-white">${r.strike}${r.is_atm?' ★':''}${diffHtml}</td>
           <td class="p-2 font-medium whitespace-nowrap">${r.pe.ltp}${showCPR?cprTag(r.pe.cpr_pos):''}${showOH?ohOlTag(r.pe.oh_ol):''}</td>
           <td class="p-2 ${peS?'bg-amber-500/20 text-amber-300 font-bold':''}">${r.pe.delta}</td>
           <td class="p-2 text-center ${r.pe.is_high_prob?'bg-emerald-500/15':''}">${buildupBadge(r.pe.buildup,r.pe.is_high_prob)}</td>
@@ -349,7 +354,8 @@
           <td class="p-2">${fmtL(r.pe.oi)}</td>
         </tr>`;
       }).join('');
-    }
+       }
+                                                                                                                                                                                                             
 
     function startAutoRefresh() {
       if (timer) clearInterval(timer);
