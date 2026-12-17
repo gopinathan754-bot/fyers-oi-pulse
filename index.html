@@ -114,12 +114,21 @@
   </div>
 
   <!-- Charts -->
+  <div class="max-w-7xl mx-auto flex gap-4 text-xs text-slate-300 px-1 mb-2">
+  <label class="flex items-center gap-1 cursor-pointer">
+    <input type="checkbox" checked onchange="document.getElementById('trendingBox').classList.toggle('hidden', !this.checked)"> Trending OI
+  </label>
+  <label class="flex items-center gap-1 cursor-pointer">
+    <input type="checkbox" checked onchange="document.getElementById('strikeBox').classList.toggle('hidden', !this.checked)"> Strike OI Chart
+  </label>
+  </div>
+  
   <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-    <div class="bg-slate-900 p-4 rounded-xl border border-slate-800">
+    <div id="trendingBox" class="bg-slate-900 p-4 rounded-xl border border-slate-800">
       <h2 class="text-sm font-semibold text-slate-300 mb-2">Trending OI (Net Put - Call Change in OI)</h2>
       <div class="h-64"><canvas id="trendingChart"></canvas></div>
     </div>
-    <div class="bg-slate-900 p-4 rounded-xl border border-slate-800">
+    <div id="strikeBox" class="bg-slate-900 p-4 rounded-xl border border-slate-800">
       <div class="flex justify-between items-center mb-2">
         <h2 class="text-sm font-semibold text-slate-300">Strike-wise OI & Volume Analysis</h2>
         <div class="flex gap-1 text-xs">
