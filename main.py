@@ -155,7 +155,7 @@ def generate_mock_data(symbol: str):
 
     rows = []
     tot_ce_oi = tot_pe_oi = tot_ce_chg = tot_pe_chg = 0
-    for i in range(-10, 11):
+    for i in range(-6, 7):
         strike = atm + i * step
         dist = (strike - spot) / (step * 10)
         ce_delta = round(max(0.05, min(0.95, 0.5 - dist * 0.45)), 2)
@@ -329,7 +329,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
             async with httpx.AsyncClient(timeout=15) as client:
                 r = await client.get(
                     "https://api-t1.fyers.in/data/options-chain-v3",
-                    params={"symbol": INDICES[symbol]["symbol"], "strikecount": 10, "timestamp": ts, "greeks": "1"},
+                    params={"symbol": INDICES[symbol]["symbol"], "strikecount": 6, "timestamp": ts, "greeks": "1"},
                     headers=headers,
                 )
                 oc_list = r.json().get("data", {}).get("optionsChain", [])
