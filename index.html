@@ -87,6 +87,11 @@
   </div>
 
   <!-- Banners -->
+    <div id="deltaSignalBanner" class="max-w-7xl mx-auto bg-slate-800/80 border border-slate-700 rounded-xl px-4 py-3 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
+    <div class="font-bold text-slate-200">🎯 0.30–0.50 Delta Trade Decision</div>
+    <div id="deltaSignalText" class="text-xs font-semibold text-amber-300">Waiting for live data...</div>
+    </div>
+  
   <div class="max-w-7xl mx-auto bg-emerald-500/10 border border-emerald-500/35 rounded-xl px-4 py-2.5 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-emerald-300">⭐ High Probability Strikes <span class="text-[11px] font-normal text-slate-400">(OI ↑ + Vol ↑ + Long Buildup)</span></div>
     <div class="flex flex-wrap items-center gap-4 text-xs">
@@ -263,7 +268,51 @@
       const data = await (await fetch(`/api/expiries/${sym}`)).json();
       document.getElementById('expirySelect').innerHTML = data.expiries.map(e => `<option value="${e}">${e}</option>`).join('');
     }
+      function updateDeltaSignal() {
+      const banner = document.getElementById('deltaSignalBanner');
+      const txt = document.getElementById('deltaSignalText');
+      if (!latestData || !latestData.rows) return;
 
+      const get = (r, s, k) => (r[s] && r[s][k] !== undefined) ? r[s][k] : r[`${s}_${k}`];
+      const rows = latestData.rows;
+
+      const ceStrikes = rows.filter(r => {
+        const d = Math.abs(parseFloat(get(r, 'ce', 'delta') || 0));
+        return d >= 0.30 && d <= 0.50;
+      });
+      const peStrikes = rows.filter(r => {
+        const d = Math.abs(parseFloat(get(r, 'pe', 'delta') || 0));
+        return d >= 0.30 && d <= 0.50;
+      });
+
+      const ceLong = ceStrikes.filter(r => get(r, 'ce', 'buildup') === 'Long Buildup');
+      const peLong = peStrikes.filter(r => get(r, 'pe', 'buildup') === 'Long Buildup');
+
+      const diff = latestData.totals?.diff || 0;
+      const spotCpr = latestData.spot_cpr?.pos || '';
+
+      let msg = '', cls = 'bg-amber-500/15 border-amber-500/40';
+
+      if (diff > 0 && spotCpr === '>CPR' && ceLong.length > 0) {
+        const best = ceLong.sort((a, b) => (get(b, 'ce', 'chg_oi') || 0) - (get(a, 'ce', 'chg_oi') || 0))[0];
+        cls = 'bg-emerald-500/20 border-emerald-500/50';
+        msg = `🟢 BUY CE — ${best.strike} CE @ ₹${get(best, 'ce', 'ltp')} (Delta ${get(best, 'ce', 'delta')} | Long Buildup + Above CPR + OI Bullish)`;
+      } else if (diff < 0 && spotCpr === '<CPR' && peLong.length > 0) {
+        const best = peLong.sort((a, b) => (get(b, 'pe', 'chg_oi') || 0) - (get(a, 'pe', 'chg_oi') || 0))[0];
+        cls = 'bg-rose-500/20 border-rose-500/50';
+        msg = `🔴 BUY PE — ${best.strike} PE @ ₹${get(best, 'pe', 'ltp')} (Delta ${get(best, 'pe', 'delta')} | Long Buildup + Below CPR + OI Bearish)`;
+      } else {
+        let reason = 'No Long Buildup in 0.30–0.50 Delta';
+        if (spotCpr === 'CPR') reason = 'Spot Inside CPR (Sideways / Trap Zone)';
+        else if ((diff > 0 && spotCpr === '<CPR') || (diff < 0 && spotCpr === '>CPR')) reason = 'Price vs OI Conflict (Wait for alignment)';
+        else if (ceLong.length === 0 && peLong.length === 0) reason = 'Short Buildup / Premium Decay Zone';
+        msg = `🟡 NO TRADE / WAIT — ${reason}`;
+      }
+
+      banner.className = `max-w-7xl mx-auto border rounded-xl px-4 py-3 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm ${cls}`;
+      txt.innerHTML = msg;
+      }
+    
     function renderBanners() {
       const showOH = document.getElementById('ohOlToggle').checked;
       const showCPR = document.getElementById('cprToggle').checked;
