@@ -268,50 +268,106 @@
       const data = await (await fetch(`/api/expiries/${sym}`)).json();
       document.getElementById('expirySelect').innerHTML = data.expiries.map(e => `<option value="${e}">${e}</option>`).join('');
     }
-      function updateDeltaSignal() {
+         function updateDeltaSignal() {
       const banner = document.getElementById('deltaSignalBanner');
-      const txt = document.getElementById('deltaSignalText');
-      if (!latestData || !latestData.rows) return;
+      if (!banner || !latestData || !latestData.rows || !latestData.rows.length) return;
 
       const get = (r, s, k) => (r[s] && r[s][k] !== undefined) ? r[s][k] : r[`${s}_${k}`];
       const rows = latestData.rows;
-
-      const ceStrikes = rows.filter(r => {
-        const d = Math.abs(parseFloat(get(r, 'ce', 'delta') || 0));
-        return d >= 0.30 && d <= 0.50;
-      });
-      const peStrikes = rows.filter(r => {
-        const d = Math.abs(parseFloat(get(r, 'pe', 'delta') || 0));
-        return d >= 0.30 && d <= 0.50;
-      });
-
-      const ceLong = ceStrikes.filter(r => get(r, 'ce', 'buildup') === 'Long Buildup');
-      const peLong = peStrikes.filter(r => get(r, 'pe', 'buildup') === 'Long Buildup');
-
+      const spot = parseFloat(latestData.spot || 0);
       const diff = latestData.totals?.diff || 0;
-      const spotCpr = latestData.spot_cpr?.pos || '';
+      const cpr = latestData.spot_cpr || {};
+      const spotCpr = cpr.pos || '';
+      const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
 
-      let msg = '', cls = 'bg-amber-500/15 border-amber-500/40';
+      // 1. Trending OI Direction (Last 5 points comparison)
+      const hist = latestData.trending || [];
+      const getVal = (h) => parseFloat(h?.diff ?? h?.value ?? h?.val ?? h?.net_oi ?? 0);
+      let trendDir = 'FLAT', trendTxt = '➡️ Flat';
+      if (hist.length >= 2) {
+        const last = getVal(hist[hist.length - 1]);
+        const prev = getVal(hist[Math.max(0, hist.length - 5)]);
+        const slope = last - prev;
+        if (slope > 500000) { trendDir = 'UP'; trendTxt = `📈 Rising (+${fmtL(slope)})`; }
+        else if (slope < -500000) { trendDir = 'DOWN'; trendTxt = `📉 Falling (${fmtL(slope)})`; }
+        else { trendDir = 'FLAT'; trendTxt = '➡️ Sideways / Flat'; }
+      }
 
-      if (diff > 0 && spotCpr === '>CPR' && ceLong.length > 0) {
-        const best = ceLong.sort((a, b) => (get(b, 'ce', 'chg_oi') || 0) - (get(a, 'ce', 'chg_oi') || 0))[0];
-        cls = 'bg-emerald-500/20 border-emerald-500/50';
-        msg = `🟢 BUY CE — ${best.strike} CE @ ₹${get(best, 'ce', 'ltp')} (Delta ${get(best, 'ce', 'delta')} | Long Buildup + Above CPR + OI Bullish)`;
-      } else if (diff < 0 && spotCpr === '<CPR' && peLong.length > 0) {
-        const best = peLong.sort((a, b) => (get(b, 'pe', 'chg_oi') || 0) - (get(a, 'pe', 'chg_oi') || 0))[0];
-        cls = 'bg-rose-500/20 border-rose-500/50';
-        msg = `🔴 BUY PE — ${best.strike} PE @ ₹${get(best, 'pe', 'ltp')} (Delta ${get(best, 'pe', 'delta')} | Long Buildup + Below CPR + OI Bearish)`;
+      // 2. 0.30 - 0.50 Delta Strikes Filter & Strike-wise OI
+      const ceStrikes = rows.filter(r => { const d = Math.abs(parseFloat(get(r, 'ce', 'delta') || 0)); return d >= 0.30 && d <= 0.50; });
+      const peStrikes = rows.filter(r => { const d = Math.abs(parseFloat(get(r, 'pe', 'delta') || 0)); return d >= 0.30 && d <= 0.50; });
+
+      const score = (r, s) => (get(r, s, 'is_high_prob') ? 1e12 : 0) + (get(r, s, 'is_surge') ? 1e10 : 0) + (get(r, s, 'chg_oi') || 0);
+      const ceLong = ceStrikes.filter(r => get(r, 'ce', 'buildup') === 'Long Buildup').sort((a, b) => score(b, 'ce') - score(a, 'ce'));
+      const peLong = peStrikes.filter(r => get(r, 'pe', 'buildup') === 'Long Buildup').sort((a, b) => score(b, 'pe') - score(a, 'pe'));
+
+      const strikeOiNote = (r) => {
+        const ceO = get(r, 'ce', 'oi') || 0, peO = get(r, 'pe', 'oi') || 0;
+        const tot = ceO + peO;
+        if (!tot) return '';
+        const pct = (((peO - ceO) / tot) * 100).toFixed(1);
+        return peO >= ceO ? `PE OI +${pct}% strong` : `CE OI +${Math.abs(pct)}% strong`;
+      };
+
+      // 3. Support & Resistance
+      const sup = [...rows].sort((a, b) => (get(b, 'pe', 'chg_oi') || 0) - (get(a, 'pe', 'chg_oi') || 0))[0];
+      const res = [...rows].sort((a, b) => (get(b, 'ce', 'oi') || 0) - (get(a, 'ce', 'oi') || 0))[0];
+      const supTxt = sup ? `${sup.strike} (PE +${fmtL(get(sup, 'pe', 'chg_oi'))})` : '--';
+      const resTxt = res ? `${res.strike} (CE ${fmtL(get(res, 'ce', 'oi'))})` : '--';
+
+      let cls = 'bg-amber-500/10 border-amber-500/40', titleClr = 'text-amber-300';
+      let title = `🟡 NO TRADE / WAIT (${nowTime})`;
+      let mainMsg = '', cancelTxt = '', cautionTxt = '';
+
+      if (diff > 0 && spotCpr === '>CPR' && ceLong.length > 0 && trendDir !== 'DOWN') {
+        const best = ceLong[0], opt2 = ceLong[1];
+        const dist = cpr.tc ? Math.round(spot - cpr.tc) : 0;
+        cls = 'bg-emerald-500/15 border-emerald-500/50';
+        titleClr = 'text-emerald-300';
+        title = `🟢 BUY CE — Indha Time-la Trade Edukalam (${nowTime})`;
+        mainMsg = `<b>Best Strike:</b> ${best.strike} CE @ ₹${get(best, 'ce', 'ltp')} (Delta ${get(best, 'ce', 'delta')} | Chg OI +${fmtL(get(best, 'ce', 'chg_oi'))} | ${strikeOiNote(best)})` +
+          (opt2 ? `<br><span class="text-slate-300"><b>2nd Option:</b> ${opt2.strike} CE @ ₹${get(opt2, 'ce', 'ltp')} (Delta ${get(opt2, 'ce', 'delta')})</span>` : '');
+        cancelTxt = `Cancel below ${sup?.strike || cpr.tc}`;
+        cautionTxt = dist > 80
+          ? `⚠️ Spot TC-la irundhu +${dist} pts mela irukku — chase pannaadheenga! 5m 10/20 SMA pullback-la entry, strict 10-pt SL.`
+          : `✅ 5m 10/20 SMA pullback support-la entry edunga | Strict 10-pt SL.`;
+      } else if (diff < 0 && spotCpr === '<CPR' && peLong.length > 0 && trendDir !== 'UP') {
+        const best = peLong[0], opt2 = peLong[1];
+        const dist = cpr.bc ? Math.round(cpr.bc - spot) : 0;
+        cls = 'bg-rose-500/15 border-rose-500/50';
+        titleClr = 'text-rose-300';
+        title = `🔴 BUY PE — Indha Time-la Trade Edukalam (${nowTime})`;
+        mainMsg = `<b>Best Strike:</b> ${best.strike} PE @ ₹${get(best, 'pe', 'ltp')} (Delta ${get(best, 'pe', 'delta')} | Chg OI +${fmtL(get(best, 'pe', 'chg_oi'))} | ${strikeOiNote(best)})` +
+          (opt2 ? `<br><span class="text-slate-300"><b>2nd Option:</b> ${opt2.strike} PE @ ₹${get(opt2, 'pe', 'ltp')} (Delta ${get(opt2, 'pe', 'delta')})</span>` : '');
+        cancelTxt = `Cancel above ${res?.strike || cpr.bc}`;
+        cautionTxt = dist > 80
+          ? `⚠️ Spot BC-la irundhu -${dist} pts keezha irukku — chase pannaadheenga! 5m 10/20 SMA pullback-la entry, strict 10-pt SL.`
+          : `✅ 5m 10/20 SMA pullback resistance-la entry edunga | Strict 10-pt SL.`;
       } else {
         let reason = 'No Long Buildup in 0.30–0.50 Delta';
         if (spotCpr === 'CPR') reason = 'Spot Inside CPR (Sideways / Trap Zone)';
         else if ((diff > 0 && spotCpr === '<CPR') || (diff < 0 && spotCpr === '>CPR')) reason = 'Price vs OI Conflict (Wait for alignment)';
+        else if ((diff > 0 && trendDir === 'DOWN') || (diff < 0 && trendDir === 'UP')) reason = 'Trending OI Reversing — Wait for confirmation';
         else if (ceLong.length === 0 && peLong.length === 0) reason = 'Short Buildup / Premium Decay Zone';
-        msg = `🟡 NO TRADE / WAIT — ${reason}`;
+        mainMsg = `<b>Reason:</b> ${reason}`;
+        cancelTxt = `CPR: TC ${cpr.tc || '--'} / BC ${cpr.bc || '--'}`;
+        cautionTxt = `⏳ Setup confirm aagura varaikkum avasarapattu entry edukkaadheenga.`;
       }
 
-      banner.className = `max-w-7xl mx-auto border rounded-xl px-4 py-3 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm ${cls}`;
-      txt.innerHTML = msg;
-      }
+      banner.className = `max-w-7xl mx-auto border rounded-xl px-4 py-3 mb-2.5 flex flex-col gap-1.5 text-xs ${cls}`;
+      banner.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-sm font-bold ${titleClr}">${title}</div>
+          <div class="text-slate-300 font-medium">Trending OI: <b>${trendTxt}</b> | Diff: <b>${fmtL(diff)}</b> | ${cancelTxt}</div>
+        </div>
+        <div class="text-slate-100 leading-relaxed">${mainMsg}</div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 pt-1 border-t border-slate-700/60">
+          <div>🛡️ <b>Support:</b> ${supTxt} &nbsp;|&nbsp; 🧱 <b>Resistance:</b> ${resTxt}</div>
+          <div class="font-medium text-amber-300">${cautionTxt}</div>
+        </div>
+      `;
+                                    }
+    
     
     function renderBanners() {
       const showOH = document.getElementById('ohOlToggle').checked;
