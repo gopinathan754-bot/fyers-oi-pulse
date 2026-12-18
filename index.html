@@ -337,6 +337,8 @@
                     : (c.pos==='CPR' ? '<span class="px-2 py-0.5 rounded bg-amber-500/25 text-amber-300 font-bold">🟡 Inside CPR</span>' : '--'));
         document.getElementById('cprSpotText').innerHTML = `${latestData.symbol}: ${pHtml} <span class="ml-2 text-slate-400">(TC:${c.tc||0} | P:${c.pivot||0} | BC:${c.bc||0} | ${c.width||''})</span>`;
       }
+         updateDeltaSignal();
+      
       renderTable();
     }
 
