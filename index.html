@@ -432,7 +432,8 @@
       document.getElementById('ceChgTotal').textContent = fmtL(latestData.totals.ce_chg);
       document.getElementById('peChgTotal').textContent = fmtL(latestData.totals.pe_chg);
       const diffEl = document.getElementById('oiDiff');
-      diffEl.textContent = fmtL(latestData.totals.diff);
+      diffEl.textContent = `${fmtL(latestData.totals.diff)} (${fmtPct(latestData.totals.diff_pct)})`;
+      
       diffEl.className = 'text-xl font-bold mt-1 ' + (latestData.totals.diff >= 0 ? 'text-emerald-400' : 'text-rose-400');
       document.getElementById('pcrVal').textContent = latestData.pcr;
       document.getElementById('sentimentVal').textContent = latestData.sentiment;
@@ -481,13 +482,33 @@
     }
 
     function renderTrendingChart(history) {
-      if (trendingChart) trendingChart.destroy();
-      trendingChart = new Chart(document.getElementById('trendingChart').getContext('2d'), {
-        type: 'line',
-        data: { labels: history.map(h => h.time), datasets: [{ label: 'Put - Call Chg OI (Lakhs)', data: history.map(h => (h.diff/100000).toFixed(2)), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.12)', fill: true, tension: 0.3 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#64748b' } } }, scales: { x: { ticks: { color: '#64748b', maxTicksLimit: 8 } }, y: { ticks: { color: '#64748b' } } } }
-      });
+  if (trendingChart) trendingChart.destroy();
+  trendingChart = new Chart(document.getElementById('trendingChart').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: history.map(h => h.time),
+      datasets: [{
+        label: 'OI Diff (%)',
+        data: history.map(h => h.diff_pct ?? 0),
+        borderColor: '#10b981',
+        backgroundColor: 'rgba(16,185,129,0.12)',
+        fill: true,
+        tension: 0.3,
+        pointRadius: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: '#94a3b8' } } },
+      scales: {
+        x: { ticks: { color: '#94a3b8' } },
+        y: { ticks: { color: '#94a3b8', callback: v => v + '%' } }
+      }
     }
+  });
+}
+
 
     function renderStrikeChart(rows) {
       if (strikeChart) strikeChart.destroy();
