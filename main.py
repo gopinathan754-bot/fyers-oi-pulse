@@ -462,7 +462,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         hp_ce = find_hp("ce", ce_has_chg, avg_ce_vol)
         hp_pe = find_hp("pe", pe_has_chg, avg_pe_vol)
 
-            pcr = round(tot_pe_oi / tot_ce_oi, 2) if tot_ce_oi > 0 else 0
+    pcr = round(tot_pe_oi / tot_ce_oi, 2) if tot_ce_oi > 0 else 0
     oi_diff = tot_pe_chg - tot_ce_chg
     tot_abs_chg = abs(tot_pe_chg) + abs(tot_ce_chg)
     oi_diff_pct = round((oi_diff / tot_abs_chg) * 100, 1) if tot_abs_chg > 0 else 0.0
