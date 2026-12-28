@@ -462,11 +462,17 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         hp_ce = find_hp("ce", ce_has_chg, avg_ce_vol)
         hp_pe = find_hp("pe", pe_has_chg, avg_pe_vol)
 
-        pcr = round(tot_pe_oi / tot_ce_oi, 2) if tot_ce_oi > 0 else 0
+            pcr = round(tot_pe_oi / tot_ce_oi, 2) if tot_ce_oi > 0 else 0
     oi_diff = tot_pe_chg - tot_ce_chg
+    tot_abs_chg = abs(tot_pe_chg) + abs(tot_ce_chg)
+    oi_diff_pct = round((oi_diff / tot_abs_chg) * 100, 1) if tot_abs_chg > 0 else 0.0
     sentiment = "Bullish" if oi_diff > 0 and pcr >= 1.0 else ("Bearish" if oi_diff < 0 and pcr < 1.0 else "Sideways / Mixed")
 
-    TRENDING_HISTORY[symbol].append({"time": datetime.now().strftime("%H:%M:%S"), "diff": oi_diff})
+    TRENDING_HISTORY[symbol].append({
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "diff": oi_diff,
+        "diff_pct": oi_diff_pct,
+    })
     TRENDING_HISTORY[symbol] = TRENDING_HISTORY[symbol][-60:]
 
     return {
@@ -474,7 +480,11 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         "spot_ohl": spot_ohl, "spot_cpr": spot_cpr, "atm": atm, "pcr": pcr,
         "sentiment": sentiment, "volume_surge": {"ce": top_ce, "pe": top_pe},
         "high_prob": {"ce": hp_ce, "pe": hp_pe},
-        "totals": {"ce_oi": tot_ce_oi, "pe_oi": tot_pe_oi, "ce_chg": tot_ce_chg, "pe_chg": tot_pe_chg, "diff": oi_diff},
+        "totals": {
+            "ce_oi": tot_ce_oi, "pe_oi": tot_pe_oi,
+            "ce_chg": tot_ce_chg, "pe_chg": tot_pe_chg,
+            "diff": oi_diff, "diff_pct": oi_diff_pct,
+        },
         "rows": rows, "trending": TRENDING_HISTORY[symbol],
     }
 
