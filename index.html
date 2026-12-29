@@ -87,11 +87,11 @@
   </div>
 
   <!-- Banners -->
-    <div id="deltaSignalBanner" class="max-w-7xl mx-auto bg-slate-800/80 border border-slate-700 rounded-xl px-4 py-3 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
+  <div id="deltaSignalBanner" class="max-w-7xl mx-auto bg-slate-800/80 border border-slate-700 rounded-xl px-4 py-3 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-bold text-slate-200">🎯 0.30–0.50 Delta Trade Decision</div>
     <div id="deltaSignalText" class="text-xs font-semibold text-amber-300">Waiting for live data...</div>
-    </div>
-  
+  </div>
+
   <div class="max-w-7xl mx-auto bg-emerald-500/10 border border-emerald-500/35 rounded-xl px-4 py-2.5 mb-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
     <div class="font-semibold text-emerald-300">⭐ High Probability Strikes <span class="text-[11px] font-normal text-slate-400">(OI ↑ + Vol ↑ + Long Buildup)</span></div>
     <div class="flex flex-wrap items-center gap-4 text-xs">
@@ -120,18 +120,18 @@
 
   <!-- Charts -->
   <div class="max-w-7xl mx-auto flex gap-4 text-xs text-slate-300 px-1 mb-2">
-  <label class="flex items-center gap-1 cursor-pointer">
-    <input type="checkbox" checked onchange="document.getElementById('trendingBox').classList.toggle('hidden', !this.checked)"> Trending OI
-  </label>
-  <label class="flex items-center gap-1 cursor-pointer">
-    <input type="checkbox" checked onchange="document.getElementById('strikeBox').classList.toggle('hidden', !this.checked)"> Strike OI Chart
-  </label>
+    <label class="flex items-center gap-1 cursor-pointer">
+      <input type="checkbox" checked onchange="document.getElementById('trendingBox').classList.toggle('hidden', !this.checked)"> Trending OI
+    </label>
+    <label class="flex items-center gap-1 cursor-pointer">
+      <input type="checkbox" checked onchange="document.getElementById('strikeBox').classList.toggle('hidden', !this.checked)"> Strike OI Chart
+    </label>
   </div>
-  
+
   <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
     <div id="trendingBox" class="bg-slate-900 p-4 rounded-xl border border-slate-800">
       <h2 class="text-sm font-semibold text-slate-300 mb-2">Trending OI Diff % (Put - Call Chg OI)</h2>
-    <div class="h-64"><canvas id="trendingChart"></canvas></div>
+      <div class="h-64"><canvas id="trendingChart"></canvas></div>
     </div>
     <div id="strikeBox" class="bg-slate-900 p-4 rounded-xl border border-slate-800">
       <div class="flex justify-between items-center mb-2">
@@ -145,41 +145,49 @@
       <div class="h-64"><canvas id="strikeChart"></canvas></div>
     </div>
   </div>
-        <!-- Trending OI History & Live Table (OI Pulse Style) -->
-    <div class="max-w-7xl mx-auto bg-slate-900 rounded-xl border border-slate-800 overflow-hidden mb-4">
-      <div class="p-3 border-b border-slate-800 flex flex-wrap justify-between items-center gap-2">
+
+  <!-- Trending OI History & Live Table (OI Pulse Style) -->
+  <div class="max-w-7xl mx-auto bg-slate-900 rounded-xl border border-slate-800 overflow-hidden mb-4">
+    <div class="p-3 border-b border-slate-800 flex flex-wrap justify-between items-center gap-2">
+      <div class="flex items-center gap-2">
         <h2 class="text-sm font-semibold text-emerald-400">📊 Trending OI — Live & History</h2>
-        <div class="flex gap-1.5 text-xs">
-          <button id="tf-3" onclick="setTrendTf(3)" class="tf-btn px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold">3 min</button>
-          <button id="tf-5" onclick="setTrendTf(5)" class="tf-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300">5 min</button>
-          <button id="tf-15" onclick="setTrendTf(15)" class="tf-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300">15 min</button>
-          <button id="tf-0" onclick="setTrendTf(0)" class="tf-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300">All Live</button>
-        </div>
+        <span id="histStatus" class="hidden px-2 py-0.5 text-[10px] font-bold rounded bg-sky-500/20 text-sky-300"></span>
       </div>
-      <div class="overflow-auto" style="max-height: 320px;">
-        <table class="w-full text-xs text-right border-collapse whitespace-nowrap">
-          <thead class="text-slate-400 bg-slate-800/95 sticky top-0 z-10">
-            <tr>
-              <th class="p-2 text-left">TIME</th>
-              <th class="p-2">LTP</th>
-              <th class="p-2 text-center">DAY H/L BREAK</th>
-              <th class="p-2">CHNG. IN CALL OI</th>
-              <th class="p-2">CHNG. IN PUT OI</th>
-              <th class="p-2">DIFF. IN OI</th>
-              <th class="p-2 text-center">STRENGTH</th>
-              <th class="p-2 text-center">DIRECTION</th>
-              <th class="p-2">CHNG. IN DIR.</th>
-              <th class="p-2">DIR. %</th>
-              <th class="p-2">NET PCR</th>
-              <th class="p-2 text-center">DAY H/L DIFF. OI</th>
-              <th class="p-2 text-center">SENTIMENT</th>
-            </tr>
-          </thead>
-          <tbody id="trendingTableBody" class="divide-y divide-slate-800/70"></tbody>
-        </table>
+      <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <input type="date" id="historyDate" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200" />
+        <button onclick="loadHistory()" class="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold">Load Date</button>
+        <button id="backLiveBtn" onclick="backToLive()" class="hidden px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold">● Live</button>
+        <button onclick="downloadCsv()" class="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-semibold">⬇ CSV</button>
+        <span class="mx-1 text-slate-700">|</span>
+        <button id="tf-3" onclick="setTrendTf(3)" class="tf-btn px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold">3 min</button>
+        <button id="tf-5" onclick="setTrendTf(5)" class="tf-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300">5 min</button>
+        <button id="tf-15" onclick="setTrendTf(15)" class="tf-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300">15 min</button>
+        <button id="tf-0" onclick="setTrendTf(0)" class="tf-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300">All Live</button>
       </div>
     </div>
-
+    <div class="overflow-auto" style="max-height: 320px;">
+      <table class="w-full text-xs text-right border-collapse whitespace-nowrap">
+        <thead class="text-slate-400 bg-slate-800/95 sticky top-0 z-10">
+          <tr>
+            <th class="p-2 text-left">TIME</th>
+            <th class="p-2">LTP</th>
+            <th class="p-2 text-center">DAY H/L BREAK</th>
+            <th class="p-2">CHNG. IN CALL OI</th>
+            <th class="p-2">CHNG. IN PUT OI</th>
+            <th class="p-2">DIFF. IN OI</th>
+            <th class="p-2 text-center">STRENGTH</th>
+            <th class="p-2 text-center">DIRECTION</th>
+            <th class="p-2">CHNG. IN DIR.</th>
+            <th class="p-2">DIR. %</th>
+            <th class="p-2">NET PCR</th>
+            <th class="p-2 text-center">DAY H/L DIFF. OI</th>
+            <th class="p-2 text-center">SENTIMENT</th>
+          </tr>
+        </thead>
+        <tbody id="trendingTableBody" class="divide-y divide-slate-800/70"></tbody>
+      </table>
+    </div>
+  </div>
 
   <!-- Option Chain Table -->
   <div class="max-w-7xl mx-auto bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
@@ -201,7 +209,6 @@
       </div>
     </div>
     <div class="overflow-auto" style="max-height: 65vh; -webkit-overflow-scrolling: touch;">
-      
       <table class="w-full text-xs text-right border-collapse">
         <thead class="text-slate-400">
           <tr>
@@ -239,7 +246,6 @@
       </div>
     </div>
   </div>
-
   <script>
     let latestData = null, barMode = 'chg_oi', timer = null, ltpTimer = null, trendingChart = null, strikeChart = null;
     const fmtL = (n) => ((n || 0) / 100000).toFixed(2) + ' L';
@@ -303,7 +309,8 @@
       const data = await (await fetch(`/api/expiries/${sym}`)).json();
       document.getElementById('expirySelect').innerHTML = data.expiries.map(e => `<option value="${e}">${e}</option>`).join('');
     }
-             function updateDeltaSignal() {
+
+    function updateDeltaSignal() {
       const banner = document.getElementById('deltaSignalBanner');
       if (!banner || !latestData || !latestData.rows || !latestData.rows.length) return;
 
@@ -316,7 +323,6 @@
       const spotCpr = cpr.pos || '';
       const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
 
-      // 1. Trending OI Direction
       const hist = latestData.trending || [];
       const getVal = (h) => parseFloat(h?.diff ?? h?.value ?? h?.val ?? h?.net_oi ?? 0);
       let trendDir = 'FLAT', trendTxt = '➡️ Flat';
@@ -327,7 +333,6 @@
         else { trendDir = 'FLAT'; trendTxt = '➡️ Sideways / Flat'; }
       }
 
-      // 2. 0.30 - 0.50 Delta Strikes (Long Buildup OR Short Covering)
       const ceStrikes = rows.filter(r => { const d = Math.abs(parseFloat(get(r, 'ce', 'delta') || 0)); return d >= 0.30 && d <= 0.50; });
       const peStrikes = rows.filter(r => { const d = Math.abs(parseFloat(get(r, 'pe', 'delta') || 0)); return d >= 0.30 && d <= 0.50; });
 
@@ -349,7 +354,6 @@
         return peO >= ceO ? `PE OI +${pct}%` : `CE OI +${Math.abs(pct)}%`;
       };
 
-      // 3. Support & Resistance
       const sup = [...rows].sort((a, b) => (get(b, 'pe', 'chg_oi') || 0) - (get(a, 'pe', 'chg_oi') || 0))[0];
       const res = [...rows].sort((a, b) => (get(b, 'ce', 'oi') || 0) - (get(a, 'ce', 'oi') || 0))[0];
       const supTxt = sup ? `${sup.strike} (PE +${fmtL(get(sup, 'pe', 'chg_oi'))})` : '--';
@@ -419,10 +423,8 @@
           <div class="font-medium text-amber-300">${cautionTxt}</div>
         </div>
       `;
-             }
-             
-    
-    
+    }
+
     function renderBanners() {
       const showOH = document.getElementById('ohOlToggle').checked;
       const showCPR = document.getElementById('cprToggle').checked;
@@ -447,8 +449,7 @@
                     : (c.pos==='CPR' ? '<span class="px-2 py-0.5 rounded bg-amber-500/25 text-amber-300 font-bold">🟡 Inside CPR</span>' : '--'));
         document.getElementById('cprSpotText').innerHTML = `${latestData.symbol}: ${pHtml} <span class="ml-2 text-slate-400">(TC:${c.tc||0} | P:${c.pivot||0} | BC:${c.bc||0} | ${c.width||''})</span>`;
       }
-         updateDeltaSignal();
-      
+      updateDeltaSignal();
       renderTable();
     }
 
@@ -468,7 +469,6 @@
       document.getElementById('peChgTotal').textContent = fmtL(latestData.totals.pe_chg);
       const diffEl = document.getElementById('oiDiff');
       diffEl.textContent = `${fmtL(latestData.totals.diff)} (${fmtPct(latestData.totals.diff_pct)})`;
-      
       diffEl.className = 'text-xl font-bold mt-1 ' + (latestData.totals.diff >= 0 ? 'text-emerald-400' : 'text-rose-400');
       document.getElementById('pcrVal').textContent = latestData.pcr;
       document.getElementById('sentimentVal').textContent = latestData.sentiment;
@@ -481,8 +481,10 @@
       document.getElementById('ceSurgeText').textContent = ceS ? `CE: ${ceS.strike} (${fmtL(ceS.vol)}${ceS.vol_chg>0?' | +'+fmtL(ceS.vol_chg):''})` : 'CE: --';
       document.getElementById('peSurgeText').textContent = peS ? `PE: ${peS.strike} (${fmtL(peS.vol)}${peS.vol_chg>0?' | +'+fmtL(peS.vol_chg):''})` : 'PE: --';
 
-      renderTrendingChart(latestData.trending);      renderTrendingTable(latestData.trending);
-      
+      if (!isHistoryMode) {
+        renderTrendingChart(latestData.trending);
+        renderTrendingTable(latestData.trending);
+      }
       renderStrikeChart(latestData.rows);
       renderBanners();
     }
@@ -491,7 +493,7 @@
       if (!latestData || latestData.mode !== 'LIVE') return;
       try {
         const sym = document.getElementById('symbolSelect').value;
-                const data = await (await fetch(`/api/live-ltp/${sym}`)).json();
+        const data = await (await fetch(`/api/live-ltp/${sym}`)).json();
         if (data.spot) {
           const spEl = document.getElementById('spotPrice');
           flashEl(spEl, data.spot, latestData.spot);
@@ -516,21 +518,69 @@
         }
       } catch (e) {}
     }
-    let trendTf = 3;
+
+    let trendTf = 3, isHistoryMode = false, historyRows = [];
+    document.getElementById('historyDate').value = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+
     function setTrendTf(tf) {
       trendTf = tf;
       [3, 5, 15, 0].forEach(t => {
         const b = document.getElementById('tf-' + t);
         if (b) b.className = 'tf-btn px-2.5 py-1 rounded ' + (t === tf ? 'bg-emerald-600 text-white font-semibold' : 'bg-slate-800 text-slate-300');
       });
-      if (latestData) renderTrendingTable(latestData.trending);
+      const src = isHistoryMode ? historyRows : (latestData?.trending || []);
+      renderTrendingTable(src);
     }
 
-        function renderTrendingTable(history) {
+    async function loadHistory() {
+      const sym = document.getElementById('symbolSelect').value;
+      const dt = document.getElementById('historyDate').value;
+      if (!dt) return;
+      const res = await (await fetch(`/api/history/${sym}?date=${dt}`)).json();
+      isHistoryMode = true;
+      historyRows = res.trending || [];
+      document.getElementById('backLiveBtn').classList.remove('hidden');
+      const st = document.getElementById('histStatus');
+      st.textContent = `HISTORY: ${dt} (${historyRows.length} rows)`;
+      st.classList.remove('hidden');
+      if (!historyRows.length) {
+        document.getElementById('trendingTableBody').innerHTML = `<tr><td colspan="13" class="p-4 text-center text-slate-400">No saved data for ${sym} on ${dt}</td></tr>`;
+        renderTrendingChart([]);
+        return;
+      }
+      renderTrendingChart(historyRows);
+      renderTrendingTable(historyRows);
+    }
+
+    function backToLive() {
+      isHistoryMode = false;
+      historyRows = [];
+      document.getElementById('backLiveBtn').classList.add('hidden');
+      document.getElementById('histStatus').classList.add('hidden');
+      if (latestData) {
+        renderTrendingChart(latestData.trending);
+        renderTrendingTable(latestData.trending);
+      }
+    }
+
+    function downloadCsv() {
+      const src = isHistoryMode ? historyRows : (latestData?.trending || []);
+      if (!src.length) { alert('No data to download'); return; }
+      const sym = document.getElementById('symbolSelect').value;
+      const dt = document.getElementById('historyDate').value || 'live';
+      const header = 'Time,Spot,CE_Chg_OI,PE_Chg_OI,Diff_OI,Diff_Pct,PCR\n';
+      const body = src.map(r => `${r.time},${r.spot},${r.ce_chg},${r.pe_chg},${r.diff},${r.diff_pct},${r.pcr}`).join('\n');
+      const blob = new Blob([header + body], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${sym}_${dt}_trending_oi.csv`;
+      a.click();
+    }
+
+    function renderTrendingTable(history) {
       const tbody = document.getElementById('trendingTableBody');
       if (!tbody || !history || !history.length) return;
 
-      // 1. Group by 3m / 5m / 15m buckets (or All Live)
       let rows = [];
       if (trendTf === 0) {
         rows = [...history];
@@ -540,12 +590,11 @@
           const parts = (h.time || '00:00').split(':');
           const m = parseInt(parts[1] || '0', 10);
           const bMin = String(Math.floor(m / trendTf) * trendTf).padStart(2, '0');
-          buckets.set(`${parts[0]}:${bMin}`, h);
+                    buckets.set(`${parts[0]}:${bMin}`, h);
         });
         rows = Array.from(buckets.values());
       }
 
-      // 2. Compute Day High/Low Breaks, Direction, Strength & Sentiment
       let dayHighSpot = -Infinity, dayLowSpot = Infinity;
       let dayHighDiff = -Infinity, dayLowDiff = Infinity;
 
@@ -555,7 +604,6 @@
         const diff = Number(r.diff || 0);
         const pct = Number(r.diff_pct ?? 0);
 
-        // Spot Day H/L Break
         let spotBreak = '-';
         if (i === 0) {
           dayHighSpot = spot; dayLowSpot = spot;
@@ -569,7 +617,6 @@
           }
         }
 
-        // Diff in OI Day H/L Break
         let diffBreak = '-';
         if (i === 0) {
           dayHighDiff = diff; dayLowDiff = diff;
@@ -589,23 +636,19 @@
         return { ...r, spotBreak, diffBreak, chgDiff, dirPct, pct, isLive: i === rows.length - 1 };
       }).reverse();
 
-      // 3. Render OI Pulse Style Rows
       tbody.innerHTML = enriched.map(r => {
         const dClr = r.diff >= 0 ? 'text-emerald-400' : 'text-rose-400';
         const cClr = r.chgDiff >= 0 ? 'text-emerald-400' : 'text-rose-400';
 
-        // Strength Pill (with ++ for strong >= 35%)
         const isStrong = Math.abs(r.pct) >= 35;
         const strBadge = isStrong
           ? `<span class="px-2 py-0.5 rounded-full font-bold text-white ${r.pct >= 0 ? 'bg-emerald-600' : 'bg-rose-600'}">${fmtPct(r.pct)} ++</span>`
           : `<span class="px-2 py-0.5 rounded-full font-semibold ${r.pct >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${fmtPct(r.pct)}</span>`;
 
-        // Direction Arrow Box
         const dirArrow = r.chgDiff >= 0
           ? '<span class="inline-block px-2 py-0.5 rounded bg-emerald-600 text-white font-bold">↑</span>'
           : '<span class="inline-block px-2 py-0.5 rounded bg-rose-600 text-white font-bold">↓</span>';
 
-        // Sentiment Badge
         const sentBadge = r.pct > 10
           ? '<span class="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-bold">Bullish</span>'
           : (r.pct < -10
@@ -631,35 +674,33 @@
       }).join('');
     }
 
-
     function renderTrendingChart(history) {
-  if (trendingChart) trendingChart.destroy();
-  trendingChart = new Chart(document.getElementById('trendingChart').getContext('2d'), {
-    type: 'line',
-    data: {
-      labels: history.map(h => h.time),
-      datasets: [{
-        label: 'OI Diff (%)',
-        data: history.map(h => h.diff_pct ?? 0),
-        borderColor: '#10b981',
-        backgroundColor: 'rgba(16,185,129,0.12)',
-        fill: true,
-        tension: 0.3,
-        pointRadius: 2
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: '#94a3b8' } } },
-      scales: {
-        x: { ticks: { color: '#94a3b8' } },
-        y: { ticks: { color: '#94a3b8', callback: v => v + '%' } }
-      }
+      if (trendingChart) trendingChart.destroy();
+      trendingChart = new Chart(document.getElementById('trendingChart').getContext('2d'), {
+        type: 'line',
+        data: {
+          labels: history.map(h => h.time),
+          datasets: [{
+            label: 'OI Diff (%)',
+            data: history.map(h => h.diff_pct ?? 0),
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16,185,129,0.12)',
+            fill: true,
+            tension: 0.3,
+            pointRadius: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#94a3b8' } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' } },
+            y: { ticks: { color: '#94a3b8', callback: v => v + '%' } }
+          }
+        }
+      });
     }
-  });
-}
-
 
     function renderStrikeChart(rows) {
       if (strikeChart) strikeChart.destroy();
@@ -710,7 +751,7 @@
       ltpTimer = setInterval(fetchLiveLtp, 2000);
     }
 
-    document.getElementById('symbolSelect').addEventListener('change', async () => { await loadExpiries(); await fetchData(); });
+    document.getElementById('symbolSelect').addEventListener('change', async () => { await loadExpiries(); await fetchData(); if (isHistoryMode) await loadHistory(); });
     document.getElementById('expirySelect').addEventListener('change', fetchData);
     document.getElementById('intervalSelect').addEventListener('change', startAutoRefresh);
     (async () => { await loadExpiries(); await fetchData(); startAutoRefresh(); })();
