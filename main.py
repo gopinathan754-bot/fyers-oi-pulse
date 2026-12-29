@@ -468,7 +468,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
     oi_diff_pct = round((oi_diff / tot_abs_chg) * 100, 1) if tot_abs_chg > 0 else 0.0
     sentiment = "Bullish" if oi_diff > 0 and pcr >= 1.0 else ("Bearish" if oi_diff < 0 and pcr < 1.0 else "Sideways / Mixed")
 
-        ist_time = (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime("%H:%M:%S")
+    ist_time = (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime("%H:%M:%S")
     TRENDING_HISTORY[symbol].append({
         "time": ist_time,
         "spot": spot,
