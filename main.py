@@ -19,6 +19,9 @@ CREDENTIALS = {
     "access_token": os.getenv("FYERS_ACCESS_TOKEN", ""),
 }
 
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")
+
 INDICES = {
     "NIFTY": {"symbol": "NSE:NIFTY50-INDEX", "step": 50},
     "BANKNIFTY": {"symbol": "NSE:NIFTYBANK-INDEX", "step": 100},
@@ -28,6 +31,8 @@ INDICES = {
 
 EXPIRY_MAP: Dict[str, Dict[str, str]] = {k: {} for k in INDICES}
 TRENDING_HISTORY: Dict[str, List[dict]] = {k: [] for k in INDICES}
+LAST_SAVED_MIN: Dict[str, str] = {}
+LOADED_TODAY: set = set()
 PREV_VOLUMES: Dict[str, Dict[str, int]] = {}
 CPR_CACHE: Dict[str, dict] = {}
 CPR_IN_PROGRESS = set()
@@ -37,6 +42,61 @@ LIVE_SYM_MAP: Dict[str, Dict[str, tuple]] = {}
 class TokenUpdate(BaseModel):
     client_id: str
     access_token: str
+
+
+def sb_headers() -> dict:
+    return {
+        "apikey": SUPABASE_KEY,
+        "Authorization": f"Bearer {SUPABASE_KEY}",
+        "Content-Type": "application/json",
+    }
+
+
+async def _save_to_supabase(row: dict):
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            await client.post(
+                f"{SUPABASE_URL}/rest/v1/trending_oi",
+                headers={**sb_headers(), "Prefer": "return=minimal"},
+                json=row,
+            )
+    except Exception:
+        pass
+
+
+async def _load_from_supabase(symbol: str, trade_date: str) -> List[dict]:
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get(
+                f"{SUPABASE_URL}/rest/v1/trending_oi",
+                headers=sb_headers(),
+                params={
+                    "symbol": f"eq.{symbol}",
+                    "trade_date": f"eq.{trade_date}",
+                    "order": "id.asc",
+                    "limit": "1000",
+                },
+            )
+            if r.status_code == 200:
+                return [
+                    {
+                        "time": x.get("ist_time", ""),
+                        "spot": float(x.get("spot") or 0),
+                        "ce_chg": float(x.get("ce_chg") or 0),
+                        "pe_chg": float(x.get("pe_chg") or 0),
+                        "diff": float(x.get("diff") or 0),
+                        "diff_pct": float(x.get("diff_pct") or 0),
+                        "pcr": float(x.get("pcr") or 0),
+                    }
+                    for x in r.json()
+                ]
+    except Exception:
+        pass
+    return []
 
 
 def get_buildup(price_chg: float, oi_chg: int) -> str:
@@ -152,7 +212,6 @@ def generate_mock_data(symbol: str):
     atm = round(spot / step) * step
     spot_cpr = calc_cpr(base_spot + 80, base_spot - 90, base_spot + 10)
     spot_cpr["pos"] = cpr_pos(spot, spot_cpr)
-
     rows = []
     tot_ce_oi = tot_pe_oi = tot_ce_chg = tot_pe_chg = 0
     for i in range(-6, 7):
@@ -167,31 +226,30 @@ def generate_mock_data(symbol: str):
         ce_ltp = round(max(5.0, (spot - strike) + 120 + random.uniform(-10, 10)), 2)
         pe_ltp = round(max(5.0, (strike - spot) + 120 + random.uniform(-10, 10)), 2)
         ce_p_chg, pe_p_chg = round(random.uniform(-25, 25), 2), round(random.uniform(-25, 25), 2)
-
         tot_ce_oi += ce_oi
         tot_pe_oi += pe_oi
         tot_ce_chg += ce_chg
         tot_pe_chg += pe_chg
-
         rows.append({
             "strike": strike,
             "is_atm": strike == atm,
             "ce": {
                 "oi": ce_oi, "chg_oi": ce_chg, "chg_oi_pct": calc_oi_pct(ce_oi, ce_chg),
                 "vol": ce_vol, "vol_chg": ce_vol_chg, "ltp": ce_ltp, "p_chg": ce_p_chg,
-                "delta": ce_delta, "buildup": get_buildup(ce_p_chg, ce_chg), "is_surge": False,
-                "is_high_prob": False, "oh_ol": random.choice(["", "", "O=H", "O=L"]),
+                "delta": ce_delta, "buildup": get_buildup(ce_p_chg, ce_chg),
+                "is_surge": False, "is_high_prob": False,
+                "oh_ol": random.choice(["", "", "O=H", "O=L"]),
                 "cpr_pos": random.choice([">CPR", "CPR", "<CPR"]),
             },
             "pe": {
                 "oi": pe_oi, "chg_oi": pe_chg, "chg_oi_pct": calc_oi_pct(pe_oi, pe_chg),
                 "vol": pe_vol, "vol_chg": pe_vol_chg, "ltp": pe_ltp, "p_chg": pe_p_chg,
-                "delta": pe_delta, "buildup": get_buildup(pe_p_chg, pe_chg), "is_surge": False,
-                "is_high_prob": False, "oh_ol": random.choice(["", "", "O=H", "O=L"]),
+                "delta": pe_delta, "buildup": get_buildup(pe_p_chg, pe_chg),
+                "is_surge": False, "is_high_prob": False,
+                "oh_ol": random.choice(["", "", "O=H", "O=L"]),
                 "cpr_pos": random.choice([">CPR", "CPR", "<CPR"]),
             },
         })
-
     spot_ohl = {"open": spot, "high": round(spot + 45, 2), "low": spot}
     return spot, atm, rows, tot_ce_oi, tot_pe_oi, tot_ce_chg, tot_pe_chg, "O=L", spot_ohl, spot_cpr
 
@@ -245,6 +303,17 @@ async def set_token(data: TokenUpdate):
     return {"status": "ok"}
 
 
+@app.get("/api/history/{symbol}")
+async def get_history(symbol: str, date: Optional[str] = None):
+    symbol = symbol.upper()
+    if symbol not in INDICES:
+        symbol = "NIFTY"
+    ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    trade_date = date or ist_now.strftime("%Y-%m-%d")
+    rows = await _load_from_supabase(symbol, trade_date)
+    return {"symbol": symbol, "date": trade_date, "trending": rows}
+
+
 @app.get("/api/expiries/{symbol}")
 async def get_expiries(symbol: str):
     symbol = symbol.upper()
@@ -273,14 +342,12 @@ async def get_live_ltp(symbol: str):
     sym_map = LIVE_SYM_MAP.get(symbol)
     if not sym_map or not CREDENTIALS["client_id"] or not CREDENTIALS["access_token"]:
         return {"spot": None, "ticks": {}}
-
     headers = {"Authorization": f"{CREDENTIALS['client_id']}:{CREDENTIALS['access_token']}"}
     spot_sym = INDICES[symbol]["symbol"]
     all_syms = [spot_sym] + list(sym_map.keys())
     today_str = datetime.now().strftime("%Y-%m-%d")
     new_spot = None
     ticks = {}
-
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             qr = await client.get(
@@ -309,7 +376,6 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
     symbol = symbol.upper()
     if symbol not in INDICES:
         symbol = "NIFTY"
-
     mode = "DEMO"
     rows = []
     spot = atm = tot_ce_oi = tot_pe_oi = tot_ce_chg = tot_pe_chg = 0
@@ -317,7 +383,6 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
     spot_ohl = {"open": 0, "high": 0, "low": 0}
     spot_cpr = {"tc": 0, "pivot": 0, "bc": 0, "width": "", "pos": ""}
     today_str = datetime.now().strftime("%Y-%m-%d")
-
     vol_key = f"{symbol}_{expiry or 'default'}"
     if vol_key not in PREV_VOLUMES:
         PREV_VOLUMES[vol_key] = {}
@@ -339,7 +404,6 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                     strikes_dict: Dict[int, dict] = {}
                     sym_to_leg: Dict[str, tuple] = {}
                     quote_symbols = [INDICES[symbol]["symbol"]]
-
                     for item in oc_list:
                         sp = item.get("strike_price", -1)
                         opt_type = item.get("option_type", "")
@@ -349,27 +413,23 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                         strike_val = int(float(sp))
                         if strike_val not in strikes_dict:
                             strikes_dict[strike_val] = {"ce": {}, "pe": {}}
-
                         oi, chg_oi, vol = int(item.get("oi", 0)), int(item.get("oich", 0)), int(item.get("volume", 0))
                         ltp, p_chg = round(float(item.get("ltp", 0)), 2), round(float(item.get("ltpch", 0)), 2)
                         delta = round(float(item.get("greeks", {}).get("delta", 0)), 2)
-
                         cache_id = f"{strike_val}_{opt_type}"
                         prev_v = PREV_VOLUMES[vol_key].get(cache_id)
                         vol_chg = max(0, vol - prev_v) if prev_v is not None else 0
                         PREV_VOLUMES[vol_key][cache_id] = vol
-
                         leg = {
                             "oi": oi, "chg_oi": chg_oi, "chg_oi_pct": calc_oi_pct(oi, chg_oi),
                             "vol": vol, "vol_chg": vol_chg, "ltp": ltp, "p_chg": p_chg,
-                            "delta": delta, "buildup": get_buildup(p_chg, chg_oi), "is_surge": False,
-                            "is_high_prob": False, "oh_ol": "", "cpr_pos": "",
+                            "delta": delta, "buildup": get_buildup(p_chg, chg_oi),
+                            "is_surge": False, "is_high_prob": False, "oh_ol": "", "cpr_pos": "",
                         }
                         opt_sym = item.get("symbol", "")
                         if opt_sym and len(quote_symbols) < 50:
                             quote_symbols.append(opt_sym)
                             sym_to_leg[opt_sym] = (strike_val, opt_type.lower())
-
                         if opt_type == "CE":
                             strikes_dict[strike_val]["ce"] = leg
                             tot_ce_oi += oi
@@ -378,9 +438,7 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                             strikes_dict[strike_val]["pe"] = leg
                             tot_pe_oi += oi
                             tot_pe_chg += chg_oi
-
                     LIVE_SYM_MAP[symbol] = sym_to_leg
-
                     try:
                         qr = await client.get(
                             "https://api-t1.fyers.in/data/quotes",
@@ -398,7 +456,6 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                                 strikes_dict[st][side]["oh_ol"] = get_oh_ol(o, h, l, tol=0.05)
                     except Exception:
                         pass
-
                     await fetch_cpr_for_symbols(client, headers, quote_symbols)
                     sc = CPR_CACHE.get(f"{today_str}_{INDICES[symbol]['symbol']}")
                     if sc:
@@ -407,12 +464,11 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
                         oc = CPR_CACHE.get(f"{today_str}_{opt_sym}")
                         if oc:
                             strikes_dict[st][side]["cpr_pos"] = cpr_pos(strikes_dict[st][side]["ltp"], oc)
-
                     atm = round(spot / step) * step
                     default_leg = {
-                        "oi": 0, "chg_oi": 0, "chg_oi_pct": 0.0, "vol": 0, "vol_chg": 0, "ltp": 0,
-                        "p_chg": 0, "delta": 0, "buildup": "Neutral", "is_surge": False,
-                        "is_high_prob": False, "oh_ol": "", "cpr_pos": "",
+                        "oi": 0, "chg_oi": 0, "chg_oi_pct": 0.0, "vol": 0, "vol_chg": 0,
+                                                "ltp": 0, "p_chg": 0, "delta": 0, "buildup": "Neutral",
+                        "is_surge": False, "is_high_prob": False, "oh_ol": "", "cpr_pos": "",
                     }
                     for s in sorted(strikes_dict.keys()):
                         rows.append({
@@ -468,8 +524,20 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
     oi_diff_pct = round((oi_diff / tot_abs_chg) * 100, 1) if tot_abs_chg > 0 else 0.0
     sentiment = "Bullish" if oi_diff > 0 and pcr >= 1.0 else ("Bearish" if oi_diff < 0 and pcr < 1.0 else "Sideways / Mixed")
 
-    ist_time = (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime("%H:%M:%S")
-    TRENDING_HISTORY[symbol].append({
+    ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    ist_date = ist_now.strftime("%Y-%m-%d")
+    ist_time = ist_now.strftime("%H:%M:%S")
+    ist_min_key = f"{ist_date}_{ist_now.strftime('%H:%M')}"
+
+    # Restore today's saved rows once if Render restarted
+    load_key = f"{symbol}_{ist_date}"
+    if mode == "LIVE" and not TRENDING_HISTORY[symbol] and load_key not in LOADED_TODAY:
+        LOADED_TODAY.add(load_key)
+        saved_rows = await _load_from_supabase(symbol, ist_date)
+        if saved_rows:
+            TRENDING_HISTORY[symbol] = saved_rows[-500:]
+
+    entry = {
         "time": ist_time,
         "spot": spot,
         "ce_chg": tot_ce_chg,
@@ -477,20 +545,45 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         "diff": oi_diff,
         "diff_pct": oi_diff_pct,
         "pcr": pcr,
-    })
+    }
+    TRENDING_HISTORY[symbol].append(entry)
     TRENDING_HISTORY[symbol] = TRENDING_HISTORY[symbol][-500:]
 
+    # Auto-save to Supabase once per minute in LIVE mode
+    if mode == "LIVE" and LAST_SAVED_MIN.get(symbol) != ist_min_key:
+        LAST_SAVED_MIN[symbol] = ist_min_key
+        asyncio.create_task(_save_to_supabase({
+            "trade_date": ist_date,
+            "ist_time": ist_time,
+            "symbol": symbol,
+            "spot": spot,
+            "ce_chg": tot_ce_chg,
+            "pe_chg": tot_pe_chg,
+            "diff": oi_diff,
+            "diff_pct": oi_diff_pct,
+            "pcr": pcr,
+        }))
+
     return {
-        "mode": mode, "symbol": symbol, "spot": spot, "spot_oh_ol": spot_oh_ol,
-        "spot_ohl": spot_ohl, "spot_cpr": spot_cpr, "atm": atm, "pcr": pcr,
-        "sentiment": sentiment, "volume_surge": {"ce": top_ce, "pe": top_pe},
+        "mode": mode,
+        "symbol": symbol,
+        "spot": spot,
+        "spot_oh_ol": spot_oh_ol,
+        "spot_ohl": spot_ohl,
+        "spot_cpr": spot_cpr,
+        "atm": atm,
+        "pcr": pcr,
+        "sentiment": sentiment,
+        "volume_surge": {"ce": top_ce, "pe": top_pe},
         "high_prob": {"ce": hp_ce, "pe": hp_pe},
         "totals": {
-            "ce_oi": tot_ce_oi, "pe_oi": tot_pe_oi,
-            "ce_chg": tot_ce_chg, "pe_chg": tot_pe_chg,
-            "diff": oi_diff, "diff_pct": oi_diff_pct,
+            "ce_oi": tot_ce_oi,
+            "pe_oi": tot_pe_oi,
+            "ce_chg": tot_ce_chg,
+            "pe_chg": tot_pe_chg,
+            "diff": oi_diff,
+            "diff_pct": oi_diff_pct,
         },
-        "rows": rows, "trending": TRENDING_HISTORY[symbol],
+        "rows": rows,
+        "trending": TRENDING_HISTORY[symbol],
     }
-
-    
