@@ -587,3 +587,43 @@ async def get_oi_data(symbol: str, expiry: Optional[str] = None):
         "rows": rows,
         "trending": TRENDING_HISTORY[symbol],
     }
+AUTO_SAVE_SYMBOLS = ["NIFTY", "SENSEX"]
+RENDER_URL = os.getenv("RENDER_EXTERNAL_URL", "https://fyers-oi-pulse.onrender.com").rstrip("/")
+
+
+@app.get("/health")
+async def health_check():
+    return {"status": "ok", "logged_in": bool(CREDENTIALS["access_token"])}
+
+
+async def _auto_save_worker():
+    last_ping_min = ""
+    while True:
+        try:
+            ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+            is_weekday = ist_now.weekday() < 5
+            hhmm = ist_now.hour * 100 + ist_now.minute
+
+            # 9:00 AM - 3:35 PM: Keep Render awake (every 10 mins)
+            min_key = ist_now.strftime("%H:%M")
+            if is_weekday and 900 <= hhmm <= 1535 and ist_now.minute % 10 == 0 and last_ping_min != min_key:
+                last_ping_min = min_key
+                try:
+                    async with httpx.AsyncClient(timeout=8) as c:
+                        await c.get(f"{RENDER_URL}/health")
+                except Exception:
+                    pass
+
+            # 9:15 AM - 3:30 PM: Auto-save OI to Supabase every 1 min
+            if is_weekday and 915 <= hhmm <= 1530 and CREDENTIALS["client_id"] and CREDENTIALS["access_token"]:
+                for sym in AUTO_SAVE_SYMBOLS:
+                    await get_oi_data(sym)
+                    await asyncio.sleep(2)
+        except Exception:
+            pass
+        await asyncio.sleep(58)
+
+
+@app.on_event("startup")
+async def start_auto_save():
+    asyncio.create_task(_auto_save_worker())
