@@ -145,10 +145,10 @@
       <div class="h-64"><canvas id="strikeChart"></canvas></div>
     </div>
   </div>
-    <!-- Trending OI History & Live Table -->
+        <!-- Trending OI History & Live Table (OI Pulse Style) -->
     <div class="max-w-7xl mx-auto bg-slate-900 rounded-xl border border-slate-800 overflow-hidden mb-4">
       <div class="p-3 border-b border-slate-800 flex flex-wrap justify-between items-center gap-2">
-        <h2 class="text-sm font-semibold text-emerald-400">📊 Trending OI History & Live</h2>
+        <h2 class="text-sm font-semibold text-emerald-400">📊 Trending OI — Live & History</h2>
         <div class="flex gap-1.5 text-xs">
           <button id="tf-3" onclick="setTrendTf(3)" class="tf-btn px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold">3 min</button>
           <button id="tf-5" onclick="setTrendTf(5)" class="tf-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300">5 min</button>
@@ -156,24 +156,30 @@
           <button id="tf-0" onclick="setTrendTf(0)" class="tf-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300">All Live</button>
         </div>
       </div>
-      <div class="overflow-auto" style="max-height: 260px;">
-        <table class="w-full text-xs text-right border-collapse">
-          <thead class="text-slate-400 bg-slate-800/90 sticky top-0">
+      <div class="overflow-auto" style="max-height: 320px;">
+        <table class="w-full text-xs text-right border-collapse whitespace-nowrap">
+          <thead class="text-slate-400 bg-slate-800/95 sticky top-0 z-10">
             <tr>
               <th class="p-2 text-left">TIME</th>
-              <th class="p-2">SPOT</th>
-              <th class="p-2">CE CHG OI</th>
-              <th class="p-2">PE CHG OI</th>
-              <th class="p-2">DIFF (PE-CE)</th>
-              <th class="p-2">DIFF %</th>
-              <th class="p-2">CHG IN DIFF</th>
-              <th class="p-2 text-center">TREND</th>
+              <th class="p-2">LTP</th>
+              <th class="p-2 text-center">DAY H/L BREAK</th>
+              <th class="p-2">CHNG. IN CALL OI</th>
+              <th class="p-2">CHNG. IN PUT OI</th>
+              <th class="p-2">DIFF. IN OI</th>
+              <th class="p-2 text-center">STRENGTH</th>
+              <th class="p-2 text-center">DIRECTION</th>
+              <th class="p-2">CHNG. IN DIR.</th>
+              <th class="p-2">DIR. %</th>
+              <th class="p-2">NET PCR</th>
+              <th class="p-2 text-center">DAY H/L DIFF. OI</th>
+              <th class="p-2 text-center">SENTIMENT</th>
             </tr>
           </thead>
           <tbody id="trendingTableBody" class="divide-y divide-slate-800/70"></tbody>
         </table>
       </div>
     </div>
+
 
   <!-- Option Chain Table -->
   <div class="max-w-7xl mx-auto bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
@@ -520,11 +526,11 @@
       if (latestData) renderTrendingTable(latestData.trending);
     }
 
-    function renderTrendingTable(history) {
+        function renderTrendingTable(history) {
       const tbody = document.getElementById('trendingTableBody');
       if (!tbody || !history || !history.length) return;
 
-      // Filter by 3m / 5m / 15m buckets (always keep latest LIVE row)
+      // 1. Group by 3m / 5m / 15m buckets (or All Live)
       let rows = [];
       if (trendTf === 0) {
         rows = [...history];
@@ -534,44 +540,97 @@
           const parts = (h.time || '00:00').split(':');
           const m = parseInt(parts[1] || '0', 10);
           const bMin = String(Math.floor(m / trendTf) * trendTf).padStart(2, '0');
-          const key = `${parts[0]}:${bMin}`;
-          buckets.set(key, h);
+          buckets.set(`${parts[0]}:${bMin}`, h);
         });
         rows = Array.from(buckets.values());
       }
 
-      // Calculate change from previous interval & detect reversal
+      // 2. Compute Day High/Low Breaks, Direction, Strength & Sentiment
+      let dayHighSpot = -Infinity, dayLowSpot = Infinity;
+      let dayHighDiff = -Infinity, dayLowDiff = Infinity;
+
       const enriched = rows.map((r, i) => {
         const prev = i > 0 ? rows[i - 1] : null;
-        const chgDiff = prev ? (r.diff - prev.diff) : 0;
-        const pct = r.diff_pct ?? 0;
-        const prevPct = prev ? (prev.diff_pct ?? 0) : pct;
-        const isRev = prev && ((prevPct >= 0 && pct < 0) || (prevPct <= 0 && pct > 0));
-        return { ...r, chgDiff, isRev, isLive: i === rows.length - 1 };
+        const spot = Number(r.spot || 0);
+        const diff = Number(r.diff || 0);
+        const pct = Number(r.diff_pct ?? 0);
+
+        // Spot Day H/L Break
+        let spotBreak = '-';
+        if (i === 0) {
+          dayHighSpot = spot; dayLowSpot = spot;
+        } else {
+          if (spot > dayHighSpot) {
+            dayHighSpot = spot;
+            spotBreak = `<span class="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold">D.H.B. (${spot})</span>`;
+          } else if (spot < dayLowSpot) {
+            dayLowSpot = spot;
+            spotBreak = `<span class="px-2 py-0.5 rounded bg-rose-600 text-white font-bold">D.L.B. (${spot})</span>`;
+          }
+        }
+
+        // Diff in OI Day H/L Break
+        let diffBreak = '-';
+        if (i === 0) {
+          dayHighDiff = diff; dayLowDiff = diff;
+        } else {
+          if (diff > dayHighDiff) {
+            dayHighDiff = diff;
+            diffBreak = '<span class="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold">Day High Break</span>';
+          } else if (diff < dayLowDiff) {
+            dayLowDiff = diff;
+            diffBreak = '<span class="px-2 py-0.5 rounded bg-rose-600 text-white font-semibold">Day Low Break</span>';
+          }
+        }
+
+        const chgDiff = prev ? (diff - Number(prev.diff || 0)) : 0;
+        const dirPct = (prev && prev.diff) ? ((chgDiff / Math.abs(prev.diff)) * 100) : 0;
+
+        return { ...r, spotBreak, diffBreak, chgDiff, dirPct, pct, isLive: i === rows.length - 1 };
       }).reverse();
 
+      // 3. Render OI Pulse Style Rows
       tbody.innerHTML = enriched.map(r => {
-        const pct = r.diff_pct ?? 0;
-        const dClr = pct >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        const dClr = r.diff >= 0 ? 'text-emerald-400' : 'text-rose-400';
         const cClr = r.chgDiff >= 0 ? 'text-emerald-400' : 'text-rose-400';
-        const trendBadge = r.isRev
-          ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">🔄 Reversal</span>'
-          : (pct > 10 ? '<span class="text-emerald-400 font-semibold">🟢 Bullish</span>'
-          : (pct < -10 ? '<span class="text-rose-400 font-semibold">🔴 Bearish</span>'
-          : '<span class="text-slate-400">⚪ Sideways</span>'));
-        const rowBg = r.isLive ? 'bg-indigo-500/15 font-semibold' : (r.isRev ? 'bg-amber-500/10' : '');
+
+        // Strength Pill (with ++ for strong >= 35%)
+        const isStrong = Math.abs(r.pct) >= 35;
+        const strBadge = isStrong
+          ? `<span class="px-2 py-0.5 rounded-full font-bold text-white ${r.pct >= 0 ? 'bg-emerald-600' : 'bg-rose-600'}">${fmtPct(r.pct)} ++</span>`
+          : `<span class="px-2 py-0.5 rounded-full font-semibold ${r.pct >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${fmtPct(r.pct)}</span>`;
+
+        // Direction Arrow Box
+        const dirArrow = r.chgDiff >= 0
+          ? '<span class="inline-block px-2 py-0.5 rounded bg-emerald-600 text-white font-bold">↑</span>'
+          : '<span class="inline-block px-2 py-0.5 rounded bg-rose-600 text-white font-bold">↓</span>';
+
+        // Sentiment Badge
+        const sentBadge = r.pct > 10
+          ? '<span class="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-bold">Bullish</span>'
+          : (r.pct < -10
+            ? '<span class="px-2.5 py-0.5 rounded bg-rose-600 text-white font-bold">Bearish</span>'
+            : '<span class="px-2.5 py-0.5 rounded bg-slate-700 text-slate-300 font-semibold">Sideways</span>');
+
+        const rowBg = r.isLive ? 'bg-indigo-500/15 font-semibold' : '';
         return `<tr class="${rowBg} hover:bg-slate-800/40">
-          <td class="p-2 text-left whitespace-nowrap">${r.isLive ? '<span class="text-emerald-400 mr-1">● LIVE</span>' : ''}${r.time}</td>
-          <td class="p-2">${r.spot || '-'}</td>
+          <td class="p-2 text-left">${r.isLive ? '<span class="text-emerald-400 mr-1">● LIVE</span>' : ''}${r.time}</td>
+          <td class="p-2 font-medium">${r.spot || '-'}</td>
+          <td class="p-2 text-center">${r.spotBreak}</td>
           <td class="p-2 text-rose-400">${r.ce_chg !== undefined ? fmtL(r.ce_chg) : '-'}</td>
           <td class="p-2 text-emerald-400">${r.pe_chg !== undefined ? fmtL(r.pe_chg) : '-'}</td>
-          <td class="p-2 ${dClr} font-semibold">${fmtL(r.diff)}</td>
-          <td class="p-2 ${dClr} font-bold">${fmtPct(pct)}</td>
-          <td class="p-2 ${cClr}">${r.chgDiff >= 0 ? '+' : ''}${fmtL(r.chgDiff)}</td>
-          <td class="p-2 text-center">${trendBadge}</td>
+          <td class="p-2 ${dClr} font-bold">${fmtL(r.diff)}</td>
+          <td class="p-2 text-center">${strBadge}</td>
+          <td class="p-2 text-center">${dirArrow}</td>
+          <td class="p-2 ${cClr} font-semibold">${r.chgDiff >= 0 ? '+' : ''}${fmtL(r.chgDiff)}</td>
+          <td class="p-2 ${cClr}">${r.dirPct >= 0 ? '+' : ''}${r.dirPct.toFixed(1)}%</td>
+          <td class="p-2 font-medium">${r.pcr !== undefined ? r.pcr : '-'}</td>
+          <td class="p-2 text-center">${r.diffBreak}</td>
+          <td class="p-2 text-center">${sentBadge}</td>
         </tr>`;
       }).join('');
     }
+
 
     function renderTrendingChart(history) {
   if (trendingChart) trendingChart.destroy();
