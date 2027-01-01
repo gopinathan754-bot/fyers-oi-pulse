@@ -627,3 +627,110 @@ async def _auto_save_worker():
 @app.on_event("startup")
 async def start_auto_save():
     asyncio.create_task(_auto_save_worker())
+async def _fetch_fut_vol(client, symbol: str, tf: str, d_from: str, d_to: str, headers: dict):
+    exch = "BSE" if symbol == "SENSEX" else "NSE"
+    ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    m2 = ist_now.replace(day=28) + timedelta(days=4)
+    for dt in (ist_now, m2):
+        fut_sym = f"{exch}:{symbol}{dt.strftime('%y%b').upper()}FUT"
+        try:
+            rf = await client.get(
+                "https://api-t1.fyers.in/data/history",
+                params={"symbol": fut_sym, "resolution": tf, "date_format": "1", "range_from": d_from, "range_to": d_to, "cont_flag": "1"},
+                headers=headers,
+            )
+            cf = rf.json().get("candles", [])
+            if len(cf) >= 22:
+                vols = [float(x[5]) for x in cf]
+                avg20 = sum(vols[-21:-1]) / 20.0
+                eff_v = max(vols[-1], vols[-2])
+                ratio = round(eff_v / avg20, 2) if avg20 > 0 else 0.0
+                return {"ok": True, "sym": fut_sym, "vol": int(eff_v), "avg": int(avg20), "ratio": ratio, "spike": ratio >= 1.0}
+        except Exception:
+            pass
+    return {"ok": False, "sym": "", "vol": 0, "avg": 0, "ratio": 0.0, "spike": False}
+
+
+@app.get("/api/strategy-signal/{symbol}")
+async def get_strategy_signal(symbol: str, tf: str = "3"):
+    symbol = symbol.upper()
+    tf = tf if tf in ("3", "5") else "3"
+    if symbol not in INDICES or not CREDENTIALS["client_id"] or not CREDENTIALS["access_token"]:
+        return {"ok": False, "tf": tf, "signal": "WAIT", "reason": "Not in LIVE mode"}
+
+    fyers_sym = INDICES[symbol]["symbol"]
+    headers = {"Authorization": f"{CREDENTIALS['client_id']}:{CREDENTIALS['access_token']}"}
+    ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    d_to = ist_now.strftime("%Y-%m-%d")
+    d_from_intra = (ist_now - timedelta(days=7)).strftime("%Y-%m-%d")
+    d_from_1d = (ist_now - timedelta(days=10)).strftime("%Y-%m-%d")
+
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            ri = await client.get(
+                "https://api-t1.fyers.in/data/history",
+                params={"symbol": fyers_sym, "resolution": tf, "date_format": "1", "range_from": d_from_intra, "range_to": d_to, "cont_flag": "1"},
+                headers=headers,
+            )
+            rd = await client.get(
+                "https://api-t1.fyers.in/data/history",
+                params={"symbol": fyers_sym, "resolution": "D", "date_format": "1", "range_from": d_from_1d, "range_to": d_to, "cont_flag": "1"},
+                headers=headers,
+            )
+            fvol = await _fetch_fut_vol(client, symbol, tf, d_from_intra, d_to, headers)
+
+        ci = ri.json().get("candles", [])
+        cd = rd.json().get("candles", [])
+        if len(ci) < 25 or len(cd) < 2:
+            return {"ok": False, "tf": tf, "signal": "WAIT", "reason": "Not enough candles"}
+
+        # Daily CPR & Camarilla
+        prev = cd[-2]
+        ph, pl, pc = float(prev[2]), float(prev[3]), float(prev[4])
+        rng = ph - pl
+        r4, r3 = round(pc + rng * 1.1 / 2.0, 2), round(pc + rng * 1.1 / 4.0, 2)
+        s3, s4 = round(pc - rng * 1.1 / 4.0, 2), round(pc - rng * 1.1 / 2.0, 2)
+        piv = (ph + pl + pc) / 3.0
+        bc_raw = (ph + pl) / 2.0
+        tc_raw = (piv - bc_raw) + piv
+        top_cpr, bot_cpr = round(max(tc_raw, bc_raw), 2), round(min(tc_raw, bc_raw), 2)
+
+        # 10, 20, 50, 200 SMAs
+        closes = [float(x[4]) for x in ci]
+        sma = lambda n: round(sum(closes[-n:]) / n, 2) if len(closes) >= n else None
+        s10, s20, s50, s200 = sma(10), sma(20), sma(50), sma(200)
+
+        # Price Action Candle
+        o, h, l, c = float(ci[-1][1]), float(ci[-1][2]), float(ci[-1][3]), float(ci[-1][4])
+        prev_c = float(ci[-2][4])
+        body, full = abs(c - o), max(h - l, 0.01)
+        bull_c = c > o and (body / full) >= 0.35
+        bear_c = c < o and (body / full) >= 0.35
+
+        above_cpr, below_cpr = c > top_cpr, c < bot_cpr
+        in_cpr = bot_cpr <= c <= top_cpr
+        bull_tr = bool(s10 and s20 and s10 > s20)
+        bear_tr = bool(s10 and s20 and s10 < s20)
+
+        sig, tag = "WAIT", "Inside CPR (No Trade)" if in_cpr else "Waiting for PA"
+        if above_cpr and bull_tr and bull_c:
+            if (prev_c <= r3 < c) or (prev_c <= r4 < c):
+                sig, tag = "BUY CE", "Cam R3/R4 BO"
+            elif (l <= s10 or l <= s20) and c > s10:
+                sig, tag = "BUY CE", "10/20 SMA PB"
+        elif below_cpr and bear_tr and bear_c:
+            if (prev_c >= s3 > c) or (prev_c >= s4 > c):
+                sig, tag = "BUY PE", "Cam S3/S4 BO"
+            elif (h >= s10 or h >= s20) and c < s10:
+                sig, tag = "BUY PE", "10/20 SMA PB"
+        elif (bull_tr and c < s20) or (bear_tr and c > s20):
+            sig, tag = "EXIT", "20 SMA Reversal"
+
+        return {
+            "ok": True, "tf": tf, "signal": sig, "tag": tag, "fvol": fvol,
+            "smas": {"10": s10, "20": s20, "50": s50, "200": s200},
+            "cam": {"r4": r4, "r3": r3, "s3": s3, "s4": s4},
+            "cpr": {"tc": top_cpr, "bc": bot_cpr},
+        }
+    except Exception as e:
+        return {"ok": False, "tf": tf, "signal": "WAIT", "reason": str(e)}
