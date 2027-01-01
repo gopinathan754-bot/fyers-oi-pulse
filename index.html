@@ -755,6 +755,83 @@
     document.getElementById('expirySelect').addEventListener('change', fetchData);
     document.getElementById('intervalSelect').addEventListener('change', startAutoRefresh);
     (async () => { await loadExpiries(); await fetchData(); startAutoRefresh(); })();
+        // === FULL STRATEGY: 3m/5m CPR + Camarilla + SMA PA + Futures Candle Vol ===
+    let stratData = null, paTf = '3';
+    async function fetchStrategy() {
+      try {
+        const sym = document.getElementById('symbolSelect').value;
+        stratData = await (await fetch(`/api/strategy-signal/${sym}?tf=${paTf}`)).json();
+        renderStrategyStrip();
+      } catch (e) {}
+    }
+    function setPaTf(tf) { paTf = tf; fetchStrategy(); }
+
+    const _origFetchData = fetchData;
+    fetchData = async function() {
+      await _origFetchData();
+      await fetchStrategy();
+    };
+
+    function pickBestStrike(side) {
+      const rows = latestData?.rows || [];
+      const cands = rows.filter(r => {
+        const d = Math.abs(r[side]?.delta || 0);
+        return d >= 0.30 && d <= 0.50 && (r[side]?.ltp || 0) > 0;
+      });
+      if (!cands.length) return null;
+      cands.sort((a, b) => Math.abs(Math.abs(a[side].delta) - 0.42) - Math.abs(Math.abs(b[side].delta) - 0.42));
+      return { strike: cands[0].strike, ltp: cands[0][side].ltp, delta: cands[0][side].delta };
+    }
+
+    function renderStrategyStrip() {
+      const banner = document.getElementById('deltaSignalBanner');
+      if (!banner || !stratData || !stratData.ok) return;
+
+      const s = stratData.smas || {}, cm = stratData.cam || {}, fv = stratData.fvol || {};
+      const tf = stratData.tf || paTf;
+      const volOk = !!fv.spike;
+      const volTxt = fv.ok
+        ? `<span class="${volOk ? 'text-emerald-400 font-bold' : 'text-amber-400'}">Fut Vol: ${fv.ratio}x ${volOk ? '✅' : '⚠️'}</span>`
+        : `<span class="text-slate-400">Fut Vol: N/A</span>`;
+
+      let badge = `<span class="px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-bold">⏳ ${tf}m ${stratData.tag}</span>`;
+      let strikeCue = '';
+
+      if (stratData.signal === 'BUY CE') {
+        const st = pickBestStrike('ce');
+        badge = volOk
+          ? `<span class="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold">🟢 ${tf}m BUY CE (${stratData.tag}) + VOL ✅</span>`
+          : `<span class="px-2 py-0.5 rounded bg-amber-600 text-white font-bold">🟡 ${tf}m CE Setup (${stratData.tag}) — Low Vol</span>`;
+        if (st) strikeCue = `<span class="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300">🎯 ${st.strike} CE @ ₹${st.ltp} (Δ${st.delta}) | SL: ₹${Math.max(1, (st.ltp - 10)).toFixed(1)}</span>`;
+      } else if (stratData.signal === 'BUY PE') {
+        const st = pickBestStrike('pe');
+        badge = volOk
+          ? `<span class="px-2 py-0.5 rounded bg-rose-600 text-white font-bold">🔴 ${tf}m BUY PE / SELL (${stratData.tag}) + VOL ✅</span>`
+          : `<span class="px-2 py-0.5 rounded bg-amber-600 text-white font-bold">🟡 ${tf}m PE Setup (${stratData.tag}) — Low Vol</span>`;
+        if (st) strikeCue = `<span class="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/40 text-rose-300">🎯 ${st.strike} PE @ ₹${st.ltp} (Δ${st.delta}) | SL: ₹${Math.max(1, (st.ltp - 10)).toFixed(1)}</span>`;
+      } else if (stratData.signal === 'EXIT') {
+        badge = `<span class="px-2 py-0.5 rounded bg-orange-600 text-white font-bold">🟠 ${tf}m EXIT / TRAIL (${stratData.tag})</span>`;
+      }
+
+      const b3 = paTf === '3' ? 'bg-emerald-600 text-white font-bold' : 'bg-slate-800 text-slate-300';
+      const b5 = paTf === '5' ? 'bg-emerald-600 text-white font-bold' : 'bg-slate-800 text-slate-300';
+
+      let strip = document.getElementById('paStrategyStrip');
+      if (!strip) {
+        strip = document.createElement('div');
+        strip.id = 'paStrategyStrip';
+        strip.className = 'flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-200 pt-1.5 mt-1 border-t border-slate-700/60';
+        banner.appendChild(strip);
+      }
+      strip.innerHTML = `
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="setPaTf('3')" class="px-1.5 py-0.5 rounded text-[10px] ${b3}">3m</button>
+          <button onclick="setPaTf('5')" class="px-1.5 py-0.5 rounded text-[10px] ${b5}">5m</button>
+          ${badge} ${volTxt} ${strikeCue}
+        </div>
+        <div class="text-slate-300"><b>${tf}m SMAs:</b> 10:${s['10']||'-'} | 20:${s['20']||'-'} | 50:${s['50']||'-'} | 200:${s['200']||'-'} &nbsp;|&nbsp; <b>Cam:</b> R4:${cm.r4} R3:${cm.r3} S3:${cm.s3} S4:${cm.s4}</div>
+      `;
+    }
   </script>
 </body>
 </html>
